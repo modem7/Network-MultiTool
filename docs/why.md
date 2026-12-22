@@ -48,7 +48,7 @@ A bare `why mcp` starts the [agent server](agents.md); to test a host of that na
 
 ## why link
 
-`why link [INTERFACE]` helps explain a flapping interface: a switch or firewall logs a port going down and up, and
+From 2.5.0, `why link [INTERFACE]` helps explain a flapping interface: a switch or firewall logs a port going down and up, and
 you want to know what this end saw. It needs a Linux host and the host's network, and no capabilities.
 
 ```bash
@@ -63,8 +63,8 @@ ok    link     eth0, r8169, MAC 02:00:00:00:00:01, MTU 1500
 ok    state    up, 1000 Mb/s full duplex, autonegotiation on, pause off
 ok    changes  1 drop since the adapter was set up
 ok    errors   none
-warn  power    EEE on and active; runtime power management on; PCIe L1 off
-Verdict: No drop seen, but power: EEE on and active; runtime power management on; PCIe L1 off.
+warn  power    EEE on and active; runtime power management off; PCIe L1 off
+Verdict: No drop seen, but power: EEE on and active; runtime power management off; PCIe L1 off.
 watching eth0 (times are UTC+00:00), Ctrl-C to stop
 22:41:07  down
 22:41:09  up, 100 Mb/s full duplex (was 1000); rx_crc_errors +12

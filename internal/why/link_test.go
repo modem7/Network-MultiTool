@@ -191,7 +191,7 @@ func TestLinkHealthy(t *testing.T) {
 	wantCheck(t, r, "state", OK, "up, 1000 Mb/s full duplex, autonegotiation on, pause off")
 	wantCheck(t, r, "changes", OK, "1 drop since the adapter was set up")
 	wantCheck(t, r, "errors", OK, "none")
-	wantCheck(t, r, "power", OK, "EEE disabled; runtime power management on; PCIe L1 off")
+	wantCheck(t, r, "power", OK, "EEE disabled; runtime power management off; PCIe L1 off")
 	if r.Schema != 1 || r.Interface != "eth0" || r.Verdict != "No drop seen and nothing looks wrong." {
 		t.Errorf("schema %d, interface %q, verdict %q", r.Schema, r.Interface, r.Verdict)
 	}
@@ -225,7 +225,7 @@ func TestLinkWarns(t *testing.T) {
 	wantCheck(t, r, "state", Warn, "up, 100 Mb/s half duplex, autonegotiation on, pause off; half duplex; both ends offer 1000 Mb/s")
 	wantCheck(t, r, "changes", OK, "9 drops since the adapter was set up")
 	wantCheck(t, r, "errors", Warn, "rx_crc_errors 1204; rx_dropped 7")
-	wantCheck(t, r, "power", Warn, "EEE on and active; runtime power management auto; PCIe L1 on")
+	wantCheck(t, r, "power", Warn, "EEE on and active; runtime power management on; PCIe L1 on")
 	if r.ExitCode() != 0 || !strings.Contains(r.Verdict, "CRC") {
 		t.Errorf("exit %d, verdict %q", r.ExitCode(), r.Verdict)
 	}
@@ -243,7 +243,7 @@ func TestLinkNoEthtool(t *testing.T) {
 	f.nic("eth0")
 	r := f.open("eth0", false).Report()
 	wantCheck(t, r, "state", OK, "up, 1000 Mb/s full duplex")
-	wantCheck(t, r, "power", OK, "EEE not read: executable file not found; runtime power management on; PCIe L1 off")
+	wantCheck(t, r, "power", OK, "EEE not read: executable file not found; runtime power management off; PCIe L1 off")
 }
 
 func TestLinkEEEUnsupported(t *testing.T) {
@@ -262,7 +262,7 @@ func TestLinkEEEUnsupported(t *testing.T) {
 		}
 		f.wrong["ethtool --show-eee eth0"] = answer.fail
 		wantCheck(t, f.open("eth0", false).Report(), "power", OK,
-			"EEE not supported; runtime power management on; PCIe L1 off")
+			"EEE not supported; runtime power management off; PCIe L1 off")
 	}
 }
 
@@ -350,7 +350,8 @@ func TestLinkBadName(t *testing.T) {
 	f := newSys(t)
 	f.nic("eth0")
 	f.write("class/net/bonding_masters", "")
-	for _, name := range []string{"..", ".", "a/b", "../net/eth0", "bonding_masters", "eth9", "has space", "sixteen-chars-xx"} {
+	f.nic("a\x02b") // the kernel allows control characters, which would break redaction
+	for _, name := range []string{"..", ".", "a/b", "a\x02b", "../net/eth0", "bonding_masters", "eth9", "has space", "sixteen-chars-xx"} {
 		for _, redact := range []bool{false, true} {
 			_, err := OpenLink(context.Background(), name, time.Second, redact, f.env())
 			if err == nil {

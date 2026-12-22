@@ -17,15 +17,22 @@ type LinkEvent struct {
 	Evidence  string    `json:"evidence"`
 }
 
-// Poll takes one reading; false means there is nothing new to say.
-func (l *Link) Poll() (LinkEvent, bool) {
+// Poll takes one reading; false means there is nothing new to say. A cancelled ctx still reads the
+// interface, but asks ethtool nothing.
+func (l *Link) Poll(ctx context.Context) (LinkEvent, bool) {
 	now := l.env.Now()
 	prev, cur := l.cur, l.env.state(l.name)
 	if !prev.up {
 		l.downFor += now.Sub(l.last)
 	}
 	l.cur, l.last = cur, now
-	l.count(prev, cur)
+	// A new index, or a count that fell, means the adapter went and came back between readings.
+	reset := prev.present && cur.present && (cur.index != prev.index || cur.drops < prev.drops)
+	if reset {
+		l.count(linkState{}, cur)
+	} else {
+		l.count(prev, cur)
+	}
 
 	drops, what := 0, ""
 	switch {
@@ -39,20 +46,29 @@ func (l *Link) Poll() (LinkEvent, bool) {
 		l.ahead = 0
 		what = "gone: the interface disappeared"
 	case !prev.present:
-		l.refresh()
+		l.refresh(ctx)
 		if what = "back: " + downText(cur); cur.up {
 			what = "back: " + speedText(cur)
 		}
 	default:
-		drops = l.dropped(prev, cur)
-		if cur.up && !prev.up {
-			l.refresh()
+		if reset {
+			drops, l.ahead = cur.drops, 0
+			if prev.up {
+				drops = max(drops, 1)
+			}
+		} else {
+			drops = l.dropped(prev, cur)
+		}
+		if reset || cur.up && !prev.up {
+			l.refresh(ctx)
 		}
 		was := ""
-		if cur.up && l.speed > 0 && cur.speed != l.speed {
+		// A speed or duplex that cannot be read for a moment is not a change.
+		faster := cur.speed > 0 && cur.speed != l.speed
+		if cur.up && l.speed > 0 && faster {
 			was = fmt.Sprintf(" (was %d)", l.speed)
 		}
-		changed := cur.up && (cur.speed != l.speed || cur.duplex != l.duplex)
+		changed := cur.up && (faster || cur.duplex != "" && cur.duplex != l.duplex)
 		switch {
 		case cur.up && prev.up && drops > 0:
 			what = "up again; dropped and came back " + plural(drops, "time") + " since the last check"
@@ -61,6 +77,9 @@ func (l *Link) Poll() (LinkEvent, bool) {
 			}
 		case cur.up && (!prev.up || changed):
 			what = speedText(cur) + was
+			if drops > 0 {
+				what += "; dropped " + plural(drops, "time") + " since the last check"
+			}
 		case !cur.up && (prev.up || drops > 0):
 			what = downText(cur)
 			if drops > 1 {
@@ -81,8 +100,11 @@ func (l *Link) Poll() (LinkEvent, bool) {
 	if len(rose) > 0 {
 		what += "; " + strings.Join(rose, ", ")
 	}
-	if cur.up {
-		l.speed, l.duplex = cur.speed, cur.duplex
+	if cur.up && cur.speed > 0 {
+		l.speed = cur.speed
+	}
+	if cur.up && cur.duplex != "" {
+		l.duplex = cur.duplex
 	}
 	state := "up"
 	switch {
@@ -112,9 +134,6 @@ func (l *Link) count(prev, cur linkState) {
 // kernel's count catches those too short to see; a fall in state catches those it does not count.
 func (l *Link) dropped(prev, cur linkState) int {
 	rise := cur.drops - prev.drops
-	if rise < 0 {
-		rise = cur.drops
-	}
 	drops := max(rise-l.ahead, 0)
 	l.ahead = max(l.ahead-rise, 0)
 	switch {
@@ -128,9 +147,15 @@ func (l *Link) dropped(prev, cur linkState) int {
 }
 
 // refresh reads again what can differ once a link is back.
-func (l *Link) refresh() {
+func (l *Link) refresh(ctx context.Context) {
 	l.hw = l.env.hardware(l.name)
-	l.set = l.env.settings(context.Background(), l.name, l.timeout)
+	if ctx.Err() != nil {
+		return
+	}
+	// Answers cut short by a stop would replace good ones with failures.
+	if set := l.env.settings(ctx, l.name, l.timeout); ctx.Err() == nil {
+		l.set = set
+	}
 }
 
 // Started is when the watch began, and Watched how long it has run.

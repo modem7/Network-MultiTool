@@ -60,6 +60,7 @@ type linkState struct {
 	speed       int // Mb/s; 0 when not known
 	duplex      string
 	drops       int
+	index       int // a new one means the adapter was set up again
 	counters    map[string]uint64
 }
 
@@ -89,7 +90,7 @@ func (e LinkEnv) state(name string) linkState {
 	var s linkState
 	for range 3 {
 		s = linkState{drops: e.number(name, "carrier_down_count"), oper: e.attr(name, "operstate"),
-			counters: map[string]uint64{}}
+			index: e.number(name, "ifindex"), counters: map[string]uint64{}}
 		if s.oper == "" {
 			return linkState{counters: s.counters}
 		}
@@ -115,7 +116,7 @@ func (e LinkEnv) state(name string) linkState {
 
 // validName keeps a name inside class/net.
 func (e LinkEnv) validName(name string) bool {
-	return name != "" && name != "." && name != ".." && len(name) <= 15 &&
+	return name != "" && name != "." && name != ".." && len(name) <= 15 && clean(name) == name &&
 		!strings.ContainsAny(name, "/\\ \t\r\n") && e.attr(name, "operstate") != ""
 }
 

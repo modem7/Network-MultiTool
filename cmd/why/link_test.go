@@ -112,3 +112,17 @@ func TestLinkUsage(t *testing.T) {
 		t.Errorf("help: code %d, out %q", code, out)
 	}
 }
+
+func TestLinkReadsOnceMoreWhenStopped(t *testing.T) {
+	env := linkEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	env.Ticks = func() (<-chan time.Time, func()) {
+		os.WriteFile(filepath.Join(env.Sys, "class/net/wg0/carrier"), []byte("0"), 0o644)
+		cancel() // stopped before the next reading was due
+		return nil, func() {}
+	}
+	code, out, _ := runLink(t, ctx, env, "wg0")
+	if code != 1 || !strings.Contains(out, "  down\n") || !strings.Contains(out, "1 drop in ") {
+		t.Errorf("code %d, out %q", code, out)
+	}
+}

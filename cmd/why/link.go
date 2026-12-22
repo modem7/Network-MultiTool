@@ -81,19 +81,16 @@ func link(ctx context.Context, args []string, stdout, stderr io.Writer, env why.
 			fmt.Fprintf(stdout, "watching %s (times are UTC%s), Ctrl-C to stop\n", l.Name(), l.Started().Format("-07:00"))
 		}
 		// Ticks are not exact, so half of one short is long enough.
-	watching:
-		for {
+		for stopped := false; !stopped; {
 			select {
 			case <-ctx.Done():
-				break watching
+				stopped = true // one more reading, for a drop since the last
 			case <-ticks:
-				if e, ok := l.Poll(); ok && !*asJSON {
-					fmt.Fprintf(stdout, "%s  %s\n", e.Time.Format(time.TimeOnly), e.Evidence)
-				}
-				if watch > 0 && l.Watched() >= watch-500*time.Millisecond {
-					break watching
-				}
 			}
+			if e, ok := l.Poll(ctx); ok && !*asJSON {
+				fmt.Fprintf(stdout, "%s  %s\n", e.Time.Format(time.TimeOnly), e.Evidence)
+			}
+			stopped = stopped || watch > 0 && l.Watched() >= watch-500*time.Millisecond
 		}
 	}
 

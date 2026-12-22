@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-`why mcp` (from 2.3.0, in `full`) serves the [`why`](why.md) checks to AI agents over
+`why mcp` (from 2.3.0, in `full`) serves the connection checks of [`why`](why.md) to AI agents over
 [MCP](https://modelcontextprotocol.io) on stdin and stdout. It opens no port.
 
 ```json

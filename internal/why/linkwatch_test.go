@@ -1,6 +1,7 @@
 package why
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -9,7 +10,7 @@ import (
 // poll moves the clock on a second and reads once.
 func (f *fakeSys) poll(l *Link) (LinkEvent, bool) {
 	f.now = f.now.Add(time.Second)
-	return l.Poll()
+	return l.Poll(context.Background())
 }
 
 func (f *fakeSys) quiet(l *Link) {
@@ -150,5 +151,57 @@ func TestWatchRedacted(t *testing.T) {
 		if strings.Contains(s, "eth0") || strings.Contains(s, "02:00:00") {
 			t.Errorf("not redacted: %q", s)
 		}
+	}
+}
+
+func TestWatchResetBetweenReadings(t *testing.T) {
+	for name, reset := range map[string]map[string]string{
+		"the count fell":    {"carrier_down_count": "0"},
+		"a new adapter":     {"ifindex": "7", "iflink": "7"},
+		"new and count new": {"ifindex": "7", "iflink": "7", "carrier_down_count": "0"},
+	} {
+		f := newSys(t)
+		l := f.watched()
+		f.attrs("eth0", reset)
+		e, ok := f.poll(l)
+		if !ok || e.Drops != 1 {
+			t.Errorf("%s: event %v %+v", name, ok, e)
+		}
+		f.quiet(l)
+	}
+}
+
+func TestWatchDropsWhileDown(t *testing.T) {
+	f := newSys(t)
+	l := f.watched()
+	f.attrs("eth0", map[string]string{"operstate": "down", "carrier": "0", "carrier_down_count": "2"})
+	f.event(l, "down", 1, "down")
+	f.attrs("eth0", map[string]string{"operstate": "up", "carrier": "1", "carrier_down_count": "3"})
+	f.event(l, "up", 1, "up, 1000 Mb/s full duplex; dropped 1 time since the last check")
+}
+
+func TestWatchSpeedUnknownForAMoment(t *testing.T) {
+	f := newSys(t)
+	l := f.watched()
+	f.attrs("eth0", map[string]string{"speed": "-1", "duplex": "unknown"})
+	f.quiet(l)
+	f.attrs("eth0", map[string]string{"speed": "100", "duplex": "full"})
+	f.event(l, "up", 0, "up, 100 Mb/s full duplex (was 1000)")
+}
+
+func TestWatchStoppedWhileReadingSettings(t *testing.T) {
+	f := newSys(t)
+	l := f.watched()
+	f.attrs("eth0", map[string]string{"operstate": "down", "carrier": "0", "carrier_down_count": "2"})
+	f.poll(l)
+	f.attrs("eth0", map[string]string{"operstate": "up", "carrier": "1"})
+	clear(f.cmds) // a stopped watch must not replace what it knows with failures
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, ok := l.Poll(ctx); !ok {
+		t.Error("want the link coming back")
+	}
+	if got := linkCheck(l.Report(), "power").Evidence; !strings.HasPrefix(got, "EEE disabled") {
+		t.Errorf("power = %q", got)
 	}
 }

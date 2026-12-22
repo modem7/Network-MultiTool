@@ -288,7 +288,12 @@ func (l *Link) powerCheck() Check {
 	c := Check{Name: "power", Status: OK}
 	parts := []string{l.set.eee}
 	if l.hw.runtime != "" {
-		parts = append(parts, "runtime power management "+l.hw.runtime)
+		// The kernel's "auto" lets the device sleep; "on" keeps it awake.
+		state := map[string]string{"auto": "on", "on": "off"}[l.hw.runtime]
+		if state == "" {
+			state = l.hw.runtime
+		}
+		parts = append(parts, "runtime power management "+state)
 	}
 	switch l.hw.aspm {
 	case "1":
