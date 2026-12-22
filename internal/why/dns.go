@@ -20,11 +20,12 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 		source = "from /etc/hosts"
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	// Each server gets the timeout, so a dead first one leaves time for the next. Go asks them in turn.
+	ctx, cancel := context.WithTimeout(ctx, timeout*time.Duration(min(max(len(env.Resolvers), 1), 3)))
 	defer cancel()
 	found, err := env.Lookup(ctx, host)
 
-	c := Check{Name: "dns", Status: Fail}
+	c := Check{Name: "dns", Status: Fail, Details: []Detail{}}
 	var addrs []netip.Addr
 	for _, a := range found {
 		if a = a.Unmap(); !slices.Contains(addrs, a) {

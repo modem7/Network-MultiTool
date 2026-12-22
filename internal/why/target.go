@@ -25,6 +25,9 @@ func ParseTarget(s string) (Target, error) {
 	if s == "" || strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return Target{}, errors.New("the target is empty or holds spaces")
 	}
+	if strings.ContainsFunc(s, func(r rune) bool { return r > unicode.MaxASCII }) {
+		return Target{}, errors.New("write an international name in its xn-- form, and use no other non-ASCII characters")
+	}
 	if strings.Contains(s, "://") {
 		return parseURL(s)
 	}
@@ -80,12 +83,31 @@ func parsePort(s string) (int, error) {
 	return int(n), nil
 }
 
-// String gives the target without any user name or password.
+// redact removes what may be secret from a URL that came from the other end, without needing it to parse.
+func redact(location string) string {
+	location, _, _ = strings.Cut(location, "#")
+	location, _, query := strings.Cut(location, "?")
+	if query {
+		location += "?redacted"
+	}
+	if start := strings.Index(location, "//"); start >= 0 {
+		authority, _, _ := strings.Cut(location[start+2:], "/")
+		if at := strings.LastIndex(authority, "@"); at >= 0 {
+			location = location[:start+2] + location[start+2+at+1:]
+		}
+	}
+	return location
+}
+
+// String gives the target without any user name, password or query.
 func (t Target) String() string {
 	switch {
 	case t.URL != nil:
 		u := *t.URL
-		u.User = nil
+		u.User, u.Fragment, u.RawFragment = nil, "", ""
+		if u.RawQuery != "" {
+			u.RawQuery = "redacted"
+		}
 		return u.String()
 	case t.Port != 0:
 		return net.JoinHostPort(t.Host, strconv.Itoa(t.Port))

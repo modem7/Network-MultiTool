@@ -34,7 +34,7 @@ func TestParseTarget(t *testing.T) {
 }
 
 func TestParseTargetRejects(t *testing.T) {
-	for _, in := range []string{"", "ftp://nas", "nas:0", "nas:65536", "nas:ssh", "https://", "a b", "nas/path", "u:p@nas", "nas:"} {
+	for _, in := range []string{"", "ftp://nas", "nas:0", "nas:65536", "nas:ssh", "https://", "a b", "nas/path", "u:p@nas", "nas:", "bücher.example", "https://bücher.example/"} {
 		if got, err := ParseTarget(in); err == nil {
 			t.Errorf("%q accepted: %+v", in, got)
 		}

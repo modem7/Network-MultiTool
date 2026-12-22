@@ -30,6 +30,16 @@ func TestRunUsage(t *testing.T) {
 	}
 }
 
+func TestRunErrorsHidePassword(t *testing.T) {
+	const url = "https://u:s3cret@nas/"
+	for _, args := range [][]string{{"--timeout", url}, {"--json=" + url, "nas"}, {"-" + url}, {"--timeout=" + url}} {
+		code, out, errOut := call(args...)
+		if code != 2 || strings.Contains(out+errOut, "s3cret") {
+			t.Errorf("%v: code %d, %q", args, code, out+errOut)
+		}
+	}
+}
+
 func TestRunOptionsAfterTarget(t *testing.T) {
 	code, out, errOut := call("192.0.2.1:443", "--json", "--timeout", "10ms")
 	if code == 2 || !strings.Contains(out, `"schema": 1`) {

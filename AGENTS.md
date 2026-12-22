@@ -21,6 +21,7 @@ A container image of network troubleshooting tools with a small nginx test serve
 docker build --target minimal -t nm:minimal .
 sh tests/smoke-test.sh nm:minimal minimal   # and the same for extra and full
 sh tests/release-test.sh
+test -z "$(gofmt -l cmd internal)"
 go vet ./... && go test ./...    # on Linux
 git ls-files -z '*.sh' | xargs -0 shellcheck
 ```

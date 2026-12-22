@@ -40,15 +40,30 @@ func SystemEnv() Env {
 }
 
 func systemRoute(ctx context.Context, a netip.Addr) (Route, error) {
-	out, err := exec.CommandContext(ctx, "ip", "-j", "route", "get", a.String()).Output()
+	out, err := exec.CommandContext(ctx, "ip", routeArgs(a)...).Output()
 	var exit *exec.ExitError
-	if errors.As(err, &exit) && len(exit.Stderr) > 0 {
+	if errors.As(err, &exit) && len(exit.Stderr) > 0 && ctx.Err() == nil {
 		return Route{}, errors.New(strings.TrimSpace(string(exit.Stderr)))
 	}
 	if err != nil {
-		return Route{}, err
+		return Route{}, errors.Join(errRouteUnread, err)
 	}
-	return parseRoute(out)
+	r, err := parseRoute(out)
+	if err != nil {
+		return Route{}, errors.Join(errRouteUnread, err)
+	}
+	return r, nil
+}
+
+// errRouteUnread marks a failure to ask, as opposed to an answer of "no route".
+var errRouteUnread = errors.New("ip did not answer")
+
+func routeArgs(a netip.Addr) []string {
+	args := []string{"-j", "route", "get", a.WithZone("").String()}
+	if zone := a.Zone(); zone != "" {
+		args = append(args, "oif", zone)
+	}
+	return args
 }
 
 func parseResolvers(conf string) []string {

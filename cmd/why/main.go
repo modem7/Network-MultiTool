@@ -40,7 +40,7 @@ func run(args []string, stdout, stderr io.Writer, env why.Env) int {
 			fmt.Fprint(stdout, usage)
 			return 0
 		} else if err != nil {
-			fmt.Fprintf(stderr, "why: %v\n%s", err, usage)
+			fmt.Fprintf(stderr, "why: unknown option or bad value\n%s", usage)
 			return 2
 		}
 		if fs.NArg() == 0 {

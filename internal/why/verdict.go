@@ -25,6 +25,12 @@ func verdict(r Result, t Target) string {
 			}
 			return "The port could not be reached: " + c.Evidence + "."
 		case "tls":
+			switch {
+			case strings.Contains(c.Evidence, "client certificate") && strings.Contains(c.Evidence, "handshake failed"):
+				return "The server refused the connection without a client certificate: " + c.Evidence + "."
+			case strings.Contains(c.Evidence, "protocol version") || strings.Contains(c.Evidence, "remote error"):
+				return "The TLS handshake failed: " + c.Evidence + ". Likely: the server offers only an old TLS version or ciphers, or refuses this name."
+			}
 			if strings.Contains(c.Evidence, "handshake failed") {
 				return "The TLS handshake failed: " + c.Evidence + ". Likely: the port does not speak TLS, or something on the way is cutting the connection."
 			}

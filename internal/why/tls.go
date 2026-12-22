@@ -37,6 +37,11 @@ func handshake(ctx context.Context, t Target, a netip.Addr, timeout time.Duratio
 
 	// Verification is done below, so that every fault is reported and not only the first.
 	config := &tls.Config{InsecureSkipVerify: true}
+	asked := false
+	config.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+		asked = true
+		return &tls.Certificate{}, nil
+	}
 	if _, err := netip.ParseAddr(t.Host); err != nil {
 		config.ServerName = t.Host
 	}
@@ -48,6 +53,9 @@ func handshake(ctx context.Context, t Target, a netip.Addr, timeout time.Duratio
 			d.Evidence = "handshake failed: no answer in time"
 		} else {
 			d.Evidence = "handshake failed: " + clean(err.Error())
+		}
+		if asked {
+			d.Evidence += "; the server asks for a client certificate"
 		}
 		return d
 	}
@@ -83,9 +91,17 @@ func handshake(ctx context.Context, t Target, a netip.Addr, timeout time.Duratio
 		faults = append(faults, "the chain does not verify: "+clean(err.Error()))
 	}
 
+	if asked && len(faults) == 0 {
+		d.Status = Warn
+		d.Evidence = "the server asks for a client certificate and none was sent, so it may refuse the connection"
+		return d
+	}
 	left := leaf.NotAfter.Sub(now)
 	switch {
 	case len(faults) > 0:
+		if asked {
+			faults = append(faults, "the server asks for a client certificate")
+		}
 		d.Evidence = strings.Join(faults, "; ")
 	case left < expiryWarning:
 		d.Status = Warn

@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"time"
 )
 
@@ -22,19 +21,14 @@ func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeo
 	defer cancel()
 
 	pinned := netip.AddrPortFrom(a, uint16(t.Port)).String()
-	client := &http.Client{
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, network, pinned)
-			},
-			// False unless the tls check has already reported what is wrong.
-			TLSClientConfig:   &tls.Config{InsecureSkipVerify: t.Scheme == "https" && !verified},
-			DisableKeepAlives: true,
+	// RoundTrip and not a Client, which parses Location even when it is not followed.
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, pinned)
 		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	if env.Roots != nil {
-		client.Transport.(*http.Transport).TLSClientConfig.RootCAs = env.Roots
+		// False unless the tls check has already reported what is wrong.
+		TLSClientConfig:   &tls.Config{InsecureSkipVerify: t.Scheme == "https" && !verified, RootCAs: env.Roots},
+		DisableKeepAlives: true,
 	}
 	// Whoever answers an unverified connection gets nothing secret from the URL.
 	target, withheld := *t.URL, false
@@ -47,16 +41,15 @@ func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeo
 		return c
 	}
 	req.Header.Set("User-Agent", "why")
+	if u := target.User; u != nil {
+		password, _ := u.Password()
+		req.SetBasicAuth(u.Username(), password)
+	}
 
 	start := time.Now()
-	res, err := client.Do(req)
+	res, err := transport.RoundTrip(req)
 	took := time.Since(start).Milliseconds()
 	if err != nil {
-		// A *url.Error repeats the URL, so keep only its cause.
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
 		if errors.Is(err, context.DeadlineExceeded) {
 			c.Evidence = fmt.Sprintf("no response within %s", timeout)
 		} else {
@@ -76,7 +69,7 @@ func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeo
 		c.Status = OK
 	}
 	if to := res.Header.Get("Location"); to != "" && res.StatusCode >= 300 && res.StatusCode < 400 {
-		c.Evidence += ", redirects to " + clean(to)
+		c.Evidence += ", redirects to " + clean(redact(to))
 	}
 	if t.Scheme == "https" && !verified {
 		c.Evidence += " (certificate not verified)"

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -47,6 +48,10 @@ func checkRoute(ctx context.Context, addrs []netip.Addr, timeout time.Duration, 
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		r, err := env.Route(ctx, a)
+		if errors.Is(err, errRouteUnread) || err != nil && ctx.Err() != nil {
+			why := strings.ReplaceAll(err.Error(), "\n", ": ")
+			return Detail{Address: a.String(), Status: Warn, Evidence: "could not read the route: " + clean(why)}
+		}
 		if err != nil {
 			return Detail{Address: a.String(), Status: Fail, Evidence: "no route: " + clean(err.Error())}
 		}
@@ -55,16 +60,16 @@ func checkRoute(ctx context.Context, addrs []netip.Addr, timeout time.Duration, 
 
 	var routed, unrouted []netip.Addr
 	for i, d := range details {
-		if d.Status == OK {
+		if d.Status != Fail {
 			routed = append(routed, addrs[i])
 		} else {
 			unrouted = append(unrouted, addrs[i])
 		}
 	}
 	c := summarise("route", addrs, details)
-	if c.Status == Warn {
+	if c.Status == Warn && len(unrouted) > 0 {
 		missing := "no route to some addresses"
-		if !slices.ContainsFunc(unrouted, netip.Addr.Is4) {
+		if !slices.ContainsFunc(unrouted, netip.Addr.Is4) && !slices.ContainsFunc(routed, netip.Addr.Is6) {
 			missing = "no IPv6 route from here"
 		}
 		c.Evidence = missing + "; " + c.Evidence
