@@ -121,11 +121,11 @@ func TestRedactRedirect(t *testing.T) {
 
 func TestRedactCertificate(t *testing.T) {
 	tls := "certificate is not for wiki.acme.lan (it names *.internal.acme.lan, db.acme.lan); " +
-		"the issuer is not trusted: CN=Acme Root,O=Acme (UK); Payroll (self-signed, private CA or missing intermediate); " +
+		"the issuer is not trusted: CN=Acme Root,O=Acme (UK), Payroll (self-signed, private CA or missing intermediate); " +
 		"the server asks for a client certificate"
 	got := encoded(t, "wiki.acme.lan:443", Result{Checks: []Check{
 		{Name: "tls", Status: Fail, Evidence: tls},
-		{Name: "tls", Status: Fail, Evidence: "certificate is not for wiki.acme.lan (it names no host, only CN Bob); Smith); the chain does not verify: x509: ca secretca says no"},
+		{Name: "tls", Status: Fail, Evidence: "certificate is not for wiki.acme.lan (it names no host, only CN Bob), Smith); the chain does not verify: x509: ca secretca says no"},
 		{Name: "tls", Status: Fail, Evidence: `handshake failed: x509: cannot parse URI "https://ca.acme.lan:bad/"; the server asks for a client certificate`},
 	}})
 	hides(t, got, "acme", "Payroll", "Bob", "Smith", "secretca")

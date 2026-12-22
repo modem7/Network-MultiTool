@@ -27,9 +27,10 @@ var (
 		with string
 	}{
 		{regexp.MustCompile(`certificate is not for .*? \(it names `), "certificate is not for host-1 (it names "},
-		{regexp.MustCompile(`\(it names .*?\)($|; the issuer |; the chain |; the server asks )`), "(it names hidden)$1"},
+		{regexp.MustCompile(`\(it names .*?\)($|; )`), "(it names hidden)$1"},
 		{regexp.MustCompile(`(the issuer is not trusted: ).*( \(self-signed)`), "${1}hidden$2"},
-		{regexp.MustCompile(`(redirects to ).*?( \(certificate not verified\)|; user name|; the clocks|$)`), "${1}hidden$2"},
+		{regexp.MustCompile(`(redirects to ).*?((?: \(certificate not verified\))?(?:; user name, password and query not sent)?` +
+			`(?:; the clocks differ by [0-9hms]+)?$)`), "${1}hidden$2"},
 	}
 	resolved  = regexp.MustCompile(`^.*? -> `)
 	device    = regexp.MustCompile(`\bdev [^\s;]+`)

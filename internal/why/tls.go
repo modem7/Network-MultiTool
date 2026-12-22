@@ -76,7 +76,7 @@ func handshake(ctx context.Context, t Target, a netip.Addr, timeout time.Duratio
 		at = leaf.NotBefore
 	}
 	if leaf.VerifyHostname(t.Host) != nil {
-		faults = append(faults, "certificate is not for "+clean(t.Host)+" (it names "+certNames(leaf)+")")
+		faults = append(faults, "certificate is not for "+field(t.Host)+" (it names "+certNames(leaf)+")")
 	}
 	intermediates := x509.NewCertPool()
 	for _, c := range chain[1:] {
@@ -86,7 +86,7 @@ func handshake(ctx context.Context, t Target, a netip.Addr, timeout time.Duratio
 	var unknown x509.UnknownAuthorityError
 	switch {
 	case errors.As(err, &unknown):
-		faults = append(faults, "the issuer is not trusted: "+clean(leaf.Issuer.String())+" (self-signed, private CA or missing intermediate)")
+		faults = append(faults, "the issuer is not trusted: "+field(leaf.Issuer.String())+" (self-signed, private CA or missing intermediate)")
 	case err != nil:
 		faults = append(faults, "the chain does not verify: "+clean(err.Error()))
 	}
@@ -123,7 +123,7 @@ func certNames(c *x509.Certificate) string {
 		names = append(names, ip.String())
 	}
 	if len(names) == 0 {
-		return "no host, only CN " + clean(c.Subject.CommonName)
+		return "no host, only CN " + field(c.Subject.CommonName)
 	}
-	return clean(strings.Join(names, ", "))
+	return field(strings.Join(names, ", "))
 }
