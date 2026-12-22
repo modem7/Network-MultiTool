@@ -28,6 +28,8 @@ Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-
 | `tls` | Chain, name and expiry (warns under 14 days) | `https`, `tls`, `host:443` |
 | `http` | One `GET`: status, redirect, time, clock difference | `http`, `https` |
 
+- When the port opens but TLS or HTTP then gets no answer, the verdict suggests an MTU problem where that fits.
+  It does not measure the MTU: `tracepath HOST` can show it.
 - It only looks. It follows no redirect, reads no body, does not ping and needs no capabilities.
 - It uses no proxy, and says so if one is set.
 - A user name, password or query in a URL is never printed, and is not sent over a connection whose certificate

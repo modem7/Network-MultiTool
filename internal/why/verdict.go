@@ -34,10 +34,21 @@ func verdict(r Result, t Target) string {
 			case strings.Contains(c.Evidence, "protocol version") || strings.Contains(c.Evidence, "remote error"):
 				return "The TLS handshake failed: " + c.Evidence + ". Likely: the server offers only an old TLS version or ciphers, or refuses this name."
 			}
+			// The port opened, so small packets get through; the certificates are the first large ones.
+			if strings.Contains(c.Evidence, "no answer in time") {
+				return "The port opens but the TLS handshake gets no answer. Likely: large packets are lost on the way (an MTU problem, common with a VPN or tunnel), or the port does not speak TLS. tracepath can show the path MTU."
+			}
 			if strings.Contains(c.Evidence, "handshake failed") {
 				return "The TLS handshake failed: " + c.Evidence + ". Likely: the port does not speak TLS, or something on the way is cutting the connection."
 			}
 			return "The certificate or TLS set-up is at fault: " + c.Evidence + "."
+		}
+		if strings.HasPrefix(c.Evidence, "no response within") {
+			silent := "The port opens but no response came in time. Likely: the application is slow or stuck"
+			if passed(r, "tls") {
+				return silent + "."
+			}
+			return silent + ", or large replies are lost on the way (an MTU problem; tracepath can show the path MTU)."
 		}
 		if strings.HasPrefix(c.Evidence, "5") {
 			return "The server answered with an error. Likely: the application behind it is failing."
@@ -62,4 +73,13 @@ func verdict(r Result, t Target) string {
 		return strings.TrimSpace("No port was given, so nothing was connected to. " + found)
 	}
 	return found
+}
+
+func passed(r Result, name string) bool {
+	for _, c := range r.Checks {
+		if c.Name == name {
+			return c.Status != Fail
+		}
+	}
+	return false
 }
