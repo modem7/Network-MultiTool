@@ -98,7 +98,7 @@ release check 2.0.0
 report $? "check accepts a first release"
 
 reset
-! release check 2.0.0 && grep -q "retag" "$ROOT/out"
+! release check 2.0.0 && grep -q "by hand" "$ROOT/out"
 report $? "check stops before building until the 2022 images are kept"
 
 reset
@@ -170,7 +170,7 @@ release sign 2.0.0 \
   && [ "$(grep -c '^cosign sign --yes --recursive ' "$FAKE/log")" -eq 4 ] \
   && [ "$(grep -c "^cosign verify --certificate-identity $IDENTITY --certificate-oidc-issuer $ISSUER " "$FAKE/log")" -eq 4 ] \
   && [ "$(grep -c '^cosign attest --yes --type spdxjson ' "$FAKE/log")" -eq 12 ] \
-  && [ "$(grep -c '^syft ' "$FAKE/log")" -eq 12 ] && ! logged -- "--key"
+  && [ "$(grep -c '^syft ' "$FAKE/log")" -eq 12 ] && ! logged "--key"
 report $? "sign signs keyless, verifies the signer and attests an SBOM for each platform"
 
 reset
