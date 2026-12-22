@@ -1,4 +1,4 @@
-// Command why says where a connection to a target fails.
+// Command why says where a connection to a target fails, for a person or, as "why mcp", for an AI agent.
 package main
 
 import (
@@ -11,10 +11,15 @@ import (
 	"os"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/modem7/Network-MultiTool/internal/mcpserver"
 	"github.com/modem7/Network-MultiTool/internal/why"
 )
 
+var version = "dev" // set by the build
+
 const usage = `usage: why [--json] [--timeout DURATION] TARGET
+       why mcp    serve these checks to an AI agent on stdin and stdout; WHY_ALLOW lists what it may test
 
 TARGET is a URL (http, https or tls), host:port or a bare host.
   --json              print one JSON object
@@ -28,6 +33,9 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer, env why.Env) int {
+	if len(args) > 0 && args[0] == "mcp" {
+		return serve(args[1:], stderr, env)
+	}
 	fs := flag.NewFlagSet("why", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	asJSON := fs.Bool("json", false, "")
@@ -72,4 +80,24 @@ func run(args []string, stdout, stderr io.Writer, env why.Env) int {
 		why.WriteText(stdout, result)
 	}
 	return result.ExitCode()
+}
+
+// serve runs the MCP server until its input ends. Standard output belongs to the protocol.
+func serve(args []string, stderr io.Writer, env why.Env) int {
+	if len(args) > 0 {
+		fmt.Fprintf(stderr, "why: mcp takes no arguments\n%s", usage)
+		return 2
+	}
+	allow, err := why.ParseAllow(env.Getenv("WHY_ALLOW"))
+	if err != nil {
+		fmt.Fprintf(stderr, "why: WHY_ALLOW: %v\n", err)
+		return 2
+	}
+	fmt.Fprintf(stderr, "why mcp %s: WHY_ALLOW entries: %d\n", version, allow.Size())
+	err = mcpserver.New(allow, env, version).Run(context.Background(), &mcp.StdioTransport{})
+	if err != nil && !errors.Is(err, io.EOF) {
+		fmt.Fprintf(stderr, "why: %v\n", err)
+		return 1
+	}
+	return 0
 }

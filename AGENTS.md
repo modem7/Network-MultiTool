@@ -7,7 +7,8 @@ A container image of network troubleshooting tools with a small nginx test serve
 | Path | What it is |
 |---|---|
 | `Dockerfile` | Three targets: `minimal`, `extra` on top of it, and `full` on top of `extra` |
-| `cmd/why/`, `internal/why/` | The `why` command (Go, standard library only), in `full` |
+| `cmd/why/`, `internal/why/` | The `why` command, in `full`. `internal/why/` uses the standard library only |
+| `internal/mcpserver/` | `why mcp`, on the official Go MCP SDK |
 | `entrypoint.sh` | POSIX sh: checks the ports, writes the page, sets the ports, runs the command |
 | `nginx.conf` | The two `listen` lines end in markers the entrypoint rewrites |
 | `tests/smoke-test.sh` | Behaviour every built image must have |

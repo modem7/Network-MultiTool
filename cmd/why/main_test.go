@@ -46,3 +46,41 @@ func TestRunOptionsAfterTarget(t *testing.T) {
 		t.Errorf("code %d, out %q, stderr %q", code, out, errOut)
 	}
 }
+
+func allowEnv(value string) why.Env {
+	return why.Env{Getenv: func(k string) string {
+		if k == "WHY_ALLOW" {
+			return value
+		}
+		return ""
+	}}
+}
+
+func TestMCPExtraArgs(t *testing.T) {
+	var out, errOut strings.Builder
+	if code := run([]string{"mcp", "nas"}, &out, &errOut, allowEnv("")); code != 2 || out.Len() != 0 || !strings.Contains(errOut.String(), "takes no") {
+		t.Errorf("%d %q %q", code, out.String(), errOut.String())
+	}
+}
+
+func TestMCPBadAllow(t *testing.T) {
+	var out, errOut strings.Builder
+	if code := run([]string{"mcp"}, &out, &errOut, allowEnv("10.0.0.0/33")); code != 2 || out.Len() != 0 || !strings.Contains(errOut.String(), "10.0.0.0/33") {
+		t.Errorf("%d %q %q", code, out.String(), errOut.String())
+	}
+}
+
+func TestMCPHostStillTestable(t *testing.T) {
+	env := allowEnv("")
+	env.Lookup = func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no") }
+	var out, errOut strings.Builder
+	if code := run([]string{"mcp:443"}, &out, &errOut, env); code != 1 || !strings.Contains(out.String(), "dns") {
+		t.Errorf("%d %q %q", code, out.String(), errOut.String())
+	}
+}
+
+func TestUsageNamesMCP(t *testing.T) {
+	if _, out, _ := call("--help"); !strings.Contains(out, "why mcp") {
+		t.Errorf("usage: %s", out)
+	}
+}

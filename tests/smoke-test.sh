@@ -150,19 +150,45 @@ check_mounts() {
   echo mine >"$TMP/single.html"
   chmod -R a+rwX "$TMP"
 
-  if run --rm -v "$TMP/dir:/usr/share/nginx/html" "$IMAGE" true >/dev/null 2>&1 \
+  if _out=$(run --rm -v "$TMP/dir:/usr/share/nginx/html" "$IMAGE" true 2>&1) \
     && [ "$(cat "$TMP/dir/index.html")" = mine ]; then
     pass mount-dir
   else
-    fail mount-dir "start-up failed or mounted directory was overwritten"
+    fail mount-dir "start-up failed or mounted directory was overwritten: $_out"
   fi
 
-  if run --rm -v "$TMP/single.html:/usr/share/nginx/html/index.html" "$IMAGE" true >/dev/null 2>&1 \
+  if _out=$(run --rm -v "$TMP/single.html:/usr/share/nginx/html/index.html" "$IMAGE" true 2>&1) \
     && [ "$(cat "$TMP/single.html")" = mine ]; then
     pass mount-file
   else
-    fail mount-file "start-up failed or mounted index.html was overwritten"
+    fail mount-file "start-up failed or mounted index.html was overwritten: $_out"
   fi
+}
+
+# Each layer lengthens the root line of /proc/mounts, and "mount" lists nothing once it is too long.
+check_mounts_deep() {
+  _deep=nm-smoke-deep-$$
+  if ! {
+    echo "FROM $IMAGE"
+    _n=0
+    while [ "$_n" -lt 30 ]; do
+      _n=$((_n + 1))
+      echo "RUN touch /tmp/layer$_n"
+    done
+  } | docker buildx build --builder default ${PLATFORM:+--platform "$PLATFORM"} --load -q -t "$_deep" - >/dev/null; then
+    fail mount-deep "cannot build a deeper image"
+    return
+  fi
+
+  mkdir -p "$TMP/deep"
+  echo mine >"$TMP/deep/index.html"
+  if _out=$(run --rm -v "$TMP/deep:/usr/share/nginx/html" "$_deep" true 2>&1) \
+    && [ "$(cat "$TMP/deep/index.html")" = mine ]; then
+    pass mount-deep
+  else
+    fail mount-deep "mounted directory was overwritten: $_out (root line: $(run --rm --entrypoint head "$_deep" -n 1 /proc/mounts | wc -c) bytes)"
+  fi
+  docker rmi -f "$_deep" >/dev/null 2>&1
 }
 
 check_no_network() {
@@ -239,6 +265,45 @@ check_why() {
   fi
 }
 
+# ask [docker exec options]: one MCP session against the running container, one reply per line.
+ask() {
+  {
+    printf '%s\n' \
+      '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' \
+      '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+      '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+      '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"why_tcp","arguments":{"host":"localhost","port":443}}}'
+    sleep 3
+  } | docker exec -i "$@" "$NAME" why mcp 2>/dev/null
+}
+
+# every line of standard output must be a protocol message.
+replies() {
+  printf '%s\n' "$1" | docker exec -i "$NAME" jq -es "$2" >/dev/null 2>&1
+}
+
+check_mcp() {
+  start || { fail mcp "did not start"; return; }
+
+  _out=$(ask)
+  # shellcheck disable=SC2016
+  if replies "$_out" 'all(.[]; .jsonrpc == "2.0")
+      and (map(select(.id == 2))[0].result.tools | length) == 6
+      and (map(select(.id == 3))[0].result | .isError and (.content[0].text | contains("WHY_ALLOW")))'; then
+    pass mcp-nothing-allowed
+  else
+    fail mcp-nothing-allowed "got: $_out"
+  fi
+
+  _out=$(ask -e WHY_ALLOW=localhost)
+  if replies "$_out" 'map(select(.id == 3))[0].result.structuredContent.checks
+      | map(select(.name == "tcp"))[0].status | . == "ok" or . == "warn"'; then
+    pass mcp-allowed
+  else
+    fail mcp-allowed "got: $_out"
+  fi
+}
+
 check_no_why() {
   if run --rm --entrypoint sh "$IMAGE" -c '! command -v why' >/dev/null 2>&1; then
     pass why-absent
@@ -267,6 +332,7 @@ check_swapped_ports
 check_service_links
 check_invalid_ports
 check_mounts
+check_mounts_deep
 check_no_network
 check_command_override
 check_non_root
@@ -280,6 +346,7 @@ if [ "$VARIANT" = full ]; then
   tools tools-full arp-scan avahi-browse chronyc conntrack dhcping fping http iftop ipset iptables ldapsearch \
     ldns-dane lsof mdns-scan mosquitto_pub mosquitto_sub ndisc6 nethogs nft ngrep nping rdisc6 step strace websocat wg
   check_why
+  check_mcp
 else
   check_no_why
 fi

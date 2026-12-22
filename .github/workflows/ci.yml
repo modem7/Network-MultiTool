@@ -100,6 +100,14 @@ jobs:
         if: matrix.variant == 'full'
         run: docker run --rm --platform linux/arm/v7 local/nm:full why --help
 
+      - name: why mcp answers
+        if: matrix.variant == 'full'
+        run: |
+          {
+            echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
+            sleep 20
+          } | docker run -i --rm --platform linux/arm/v7 local/nm:full why mcp | grep -q '"serverInfo"'
+
   scan:
     name: scan ${{ matrix.variant }}
     runs-on: ubuntu-latest
