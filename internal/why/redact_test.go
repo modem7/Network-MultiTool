@@ -2,6 +2,8 @@ package why
 
 import (
 	"context"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
 	"net"
@@ -15,6 +17,9 @@ func encoded(t *testing.T, target string, r Result) string {
 	parsed, err := ParseTarget(target)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if r.marked == nil {
+		r.marked = r.Checks
 	}
 	out, err := json.Marshal(Redact(r, parsed))
 	if err != nil {
@@ -120,21 +125,25 @@ func TestRedactRedirect(t *testing.T) {
 }
 
 func TestRedactCertificate(t *testing.T) {
-	tls := "certificate is not for wiki.acme.lan (it names *.internal.acme.lan, db.acme.lan); " +
-		"the issuer is not trusted: CN=Acme Root,O=Acme (UK), Payroll (self-signed, private CA or missing intermediate); " +
-		"the server asks for a client certificate"
+	names := certNames(&x509.Certificate{DNSNames: []string{"*.internal.acme.lan", "a); the issuer Payroll"}})
+	cn := certNames(&x509.Certificate{Subject: pkix.Name{CommonName: "Bob no route: Smith"}})
+	tls := "certificate is not for " + mark(markHost, "wiki.acme.lan") + " (it names " + names + "); " +
+		"the issuer is not trusted: " + mark(markName, "CN=Acme Root handshake failed: x") + " (self-signed, private CA or missing intermediate)"
 	got := encoded(t, "wiki.acme.lan:443", Result{Checks: []Check{
 		{Name: "tls", Status: Fail, Evidence: tls},
-		{Name: "tls", Status: Fail, Evidence: "certificate is not for wiki.acme.lan (it names no host, only CN Bob), Smith); the chain does not verify: x509: ca secretca says no"},
-		{Name: "tls", Status: Fail, Evidence: `handshake failed: x509: cannot parse URI "https://ca.acme.lan:bad/"; the server asks for a client certificate`},
+		{Name: "tls", Status: Fail, Evidence: "(it names no host, only CN " + cn + "); the chain does not verify: " + mark(markError, "x509: ca secretca says no")},
+		{Name: "tls", Status: Fail, Evidence: "handshake failed: " + mark(markError, `x509: cannot parse URI "remote error: tls: acme"`)},
 	}})
 	hides(t, got, "acme", "Payroll", "Bob", "Smith", "secretca")
-	shows(t, got, "certificate is not for host-1 (it names hidden); the issuer is not trusted: hidden (self-signed", "the chain does not verify: details hidden", "handshake failed: details hidden; the server asks")
+	shows(t, got, "certificate is not for host-1 (it names hidden); the issuer is not trusted: hidden (self-signed",
+		"only CN hidden)", "the chain does not verify: details hidden", "handshake failed: details hidden")
+	got = encoded(t, "192.0.2.7:443", Result{Checks: []Check{{Name: "tls", Status: Fail, Evidence: "certificate is not for " + mark(markHost, "192.0.2.7")}}})
+	shows(t, got, "certificate is not for public-ip-1")
 }
 
 func TestRedactOddTargets(t *testing.T) {
 	for _, target := range []string{"http://caf%C3%A9.acme.lan/", "http://%FFacme/", "http://[fe80::1%25acme0]:8/"} {
-		got := encoded(t, target, Result{Checks: []Check{{Name: "tcp", Status: Fail, Evidence: "port 8 failed: dial fe80::1%acme0"}}})
+		got := encoded(t, target, Result{Checks: []Check{{Name: "tcp", Status: Fail, Evidence: "port 8 failed: " + mark(markError, "dial fe80::1%acme0")}}})
 		hides(t, got, "acme", "caf", "fe80")
 	}
 }
@@ -142,7 +151,7 @@ func TestRedactOddTargets(t *testing.T) {
 func TestRedactKeepsWhatDoesNotIdentify(t *testing.T) {
 	got := encoded(t, "127.0.0.1:443", Result{Checks: []Check{
 		{Name: "tls", Status: OK, Evidence: "TLS 1.3, certificate expires 2027-03-01"},
-		{Name: "tcp", Status: Fail, Evidence: "2 of 3 addresses failed; ::ffff:10.1.2.3 port 443 refused; 10.1.2.3 and 127.0.0.1"},
+		{Name: "tcp", Status: Fail, Evidence: "2 of 3 addresses failed; " + mark(markAddr, "::ffff:10.1.2.3") + " port 443 refused; " + mark(markAddr, "10.1.2.3") + " and " + mark(markAddr, "127.0.0.1")},
 	}})
 	shows(t, got, "TLS 1.3", "2027-03-01", "127.0.0.1", "2 of 3 addresses failed; private-ip-1 port 443 refused; private-ip-1 and")
 }
@@ -154,7 +163,9 @@ func TestRedactKeepsTheVerdict(t *testing.T) {
 		"handshake failed: remote error: tls: bad record MAC",
 		"handshake failed: no answer in time",
 	} {
+		text := strings.TrimPrefix(evidence, "handshake failed: ")
 		r := Result{Checks: []Check{{Name: "tls", Status: Fail, Evidence: evidence}}}
+		r.marked = []Check{{Name: "tls", Status: Fail, Evidence: "handshake failed: " + mark(markError, text)}}
 		parsed, _ := ParseTarget("tls://db.acme.lan")
 		want, got := verdict(r, parsed), Redact(r, parsed)
 		if got.Checks[0].Evidence != evidence && !strings.Contains(evidence, "301") {
@@ -168,14 +179,14 @@ func TestRedactKeepsTheVerdict(t *testing.T) {
 
 func TestRedactRouteErrors(t *testing.T) {
 	got := encoded(t, "db.acme.lan:1", Result{Checks: []Check{
-		{Name: "route", Status: Fail, Evidence: "no route: RTNETLINK answers: Network unreachable; 1 more addresses not tested"},
+		{Name: "route", Status: Fail, Evidence: "no route: " + mark(markError, "RTNETLINK answers: Network unreachable") + "; 1 more addresses not tested"},
 	}})
 	shows(t, got, "no route: Network unreachable; 1 more addresses not tested")
 }
 
 func TestRedactZonesAndResolvers(t *testing.T) {
 	got := encoded(t, "[fe80::1%wg(acme)]:8", Result{Checks: []Check{
-		{Name: "dns", Status: OK, Evidence: "x.acme.lan -> fe80::1 (resolver dns.acme.lan, fe80::2%wg;acme)"},
+		{Name: "dns", Status: OK, Evidence: mark(markHost, "x.acme.lan") + " -> " + mark(markAddr, "fe80::1") + " (resolver " + mark(markAddr, "dns.acme.lan") + ", " + mark(markAddr, "fe80::2%wg;acme") + ")"},
 		{Name: "tcp", Status: OK, Evidence: "port 8 open", Details: []Detail{{Address: "fe80::1%wg(acme)", Status: OK, Evidence: "port 8 open"}}},
 	}})
 	hides(t, got, "acme")

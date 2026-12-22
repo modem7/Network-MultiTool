@@ -53,7 +53,7 @@ func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeo
 		if errors.Is(err, context.DeadlineExceeded) {
 			c.Evidence = fmt.Sprintf("no response within %s", timeout)
 		} else {
-			c.Evidence = "no response: " + clean(err.Error())
+			c.Evidence = "no response: " + mark(markError, clean(err.Error()))
 		}
 		return c
 	}
@@ -69,7 +69,7 @@ func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeo
 		c.Status = OK
 	}
 	if to := res.Header.Get("Location"); to != "" && res.StatusCode >= 300 && res.StatusCode < 400 {
-		c.Evidence += ", redirects to " + field(redact(to))
+		c.Evidence += ", redirects to " + mark(markName, clean(redact(to)))
 	}
 	if t.Scheme == "https" && !verified {
 		c.Evidence += " (certificate not verified)"

@@ -39,6 +39,8 @@ type Result struct {
 	Verdict string   `json:"verdict"`
 	Notes   []string `json:"notes"`
 	Checks  []Check  `json:"checks"`
+
+	marked []Check // Checks with their marks, for Redact
 }
 
 // ExitCode is 1 when a check failed.
@@ -76,10 +78,6 @@ func WriteText(w io.Writer, r Result) {
 
 // clean makes text from the other end safe to print, in at most 200 characters.
 func clean(s string) string { return Shorten(s, 200) }
-
-// field makes text from the other end safe to put before more of the same line. What why adds
-// there starts with "; ", so without semicolons it cannot be imitated, which redaction relies on.
-func field(s string) string { return strings.ReplaceAll(clean(s), ";", ",") }
 
 // Shorten removes control and format characters and keeps at most max characters.
 func Shorten(s string, max int) string {

@@ -23,7 +23,7 @@ func dialError(err error) string {
 	case errors.As(err, &netErr) && netErr.Timeout():
 		return "timed out"
 	}
-	return "failed: " + clean(err.Error())
+	return "failed: " + mark(markError, clean(err.Error()))
 }
 
 // checkTCP returns the addresses where the port is open, in the order given.

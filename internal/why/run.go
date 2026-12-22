@@ -17,6 +17,7 @@ const maxAddresses = 8
 func Run(ctx context.Context, t Target, timeout time.Duration, env Env) Result {
 	r := Result{Schema: 1, Target: t.String(), Notes: proxyNotes(env), Checks: []Check{}}
 	run(ctx, &r, t, timeout, env)
+	r.marked, r.Checks = r.Checks, unmark(r.Checks)
 	r.Verdict = verdict(r, t)
 	return r
 }
@@ -143,7 +144,7 @@ func summarise(name string, addrs []netip.Addr, details []Detail) Check {
 			}
 			c.Evidence = d.Evidence
 			if len(details) > 1 && name != "route" {
-				c.Evidence = d.Address + " " + d.Evidence
+				c.Evidence = mark(markAddr, d.Address) + " " + d.Evidence
 				if failed := count[Fail]; failed > 0 && failed < len(details) {
 					c.Evidence = fmt.Sprintf("%d of %d addresses failed; %s", failed, len(details), c.Evidence)
 				}
