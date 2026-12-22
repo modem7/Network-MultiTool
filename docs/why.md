@@ -78,7 +78,7 @@ It reports the interface, then watches it until Ctrl-C and ends with a summary a
   adapter beneath, or asks you to name one if there are several.
 - `--for 10m` stops after ten minutes; `--for 0` reports once and does not watch.
 - It reads the interface once a second. The kernel's own count catches a drop shorter than that; times are
-  within a second. Times are in the container's zone, UTC unless you set `TZ`.
+  within a second. Times are UTC: the image has no time zone data.
 - A drop is the link going down or the adapter disappearing. The count "since the adapter was set up" also includes
   ordinary ones such as sleep or an unplugged cable, so only drops seen while watching count as a failure.
 - A `warn` on `power` is a setting to try turning off, not a proven cause. It does not change any setting, read the

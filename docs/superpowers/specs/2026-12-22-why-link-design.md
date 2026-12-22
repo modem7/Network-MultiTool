@@ -75,7 +75,7 @@ Same shape as `why`: one line per check, then a verdict.
     ok    state    up, 1000 Mb/s full duplex, autonegotiation on
     ok    changes  9 drops since the adapter was set up
     warn  errors   rx_crc_errors 1204
-    warn  power    EEE on and active; runtime power management auto
+    warn  power    EEE on and active; runtime power management on
     Verdict: up, but it counts CRC errors: try another cable and port first.
 
 - `link` fails only for an interface that cannot be read.
@@ -84,7 +84,7 @@ Same shape as `why`: one line per check, then a verdict.
   cable, `ip link set down`) and restarts on a driver reload or USB reset. It becomes `fail` once a
   drop is seen while watching.
 - `errors`: `warn` when any counter is above zero except the two `dropped`, which are shown only.
-- `power`: `warn` when EEE is active, runtime power management is `auto`, or PCIe L1 is on.
+- `power`: `warn` when EEE is active, runtime power management is on (`auto` in sysfs), or PCIe L1 is on.
 
 Notes (`note` lines) say when the interface looks like a container's own virtual one (run with
 `--network host`), and when the kernel is Docker Desktop's or WSL's (not your computer's adapter).
@@ -106,8 +106,8 @@ count rises, or the state, speed or duplex differ:
 
 An interface that disappears (a USB adapter resetting) is a line, and watching continues until it
 returns. Counters that go backwards were reset, and are counted from zero. At the end it prints the
-number of drops, the time watched, the time seen down and the counters that rose. Times are local to
-the container (UTC unless `TZ` is set), and the line that starts watching names the zone.
+number of drops, the time watched, the time seen down and the counters that rose. Times are UTC in the image, which has no time zone data,
+and the line that starts watching names the offset.
 
 ## JSON
 
