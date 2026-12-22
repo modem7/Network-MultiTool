@@ -56,6 +56,16 @@ func run(ctx context.Context, r *Result, t Target, timeout time.Duration, env En
 		skip(r, later, "no route")
 		return
 	}
+	if t.Port == 0 {
+		return
+	}
+
+	tcp, open := checkTCP(ctx, routed, t.Port, timeout)
+	r.Checks = append(r.Checks, tcp)
+	if len(open) == 0 {
+		skip(r, later[1:], "no open port")
+		return
+	}
 }
 
 func skip(r *Result, names []string, why string) {
