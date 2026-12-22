@@ -28,6 +28,9 @@ jobs:
           dockerfile: Dockerfile
           ignore: DL3018
 
+      - name: Release script test
+        run: sh tests/release-test.sh
+
   test:
     name: test ${{ matrix.variant }} (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
