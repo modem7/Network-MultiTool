@@ -110,6 +110,8 @@ Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-
 
 ## Agent access
 
+To test a host called `mcp`, use `why mcp:443`.
+
 `why mcp` (from 2.3.0, in `full`) serves the same checks to AI agents over
 [MCP](https://modelcontextprotocol.io) on stdin and stdout. It opens no port.
 
@@ -146,7 +148,7 @@ Never tested for an agent, even with `*`: link-local addresses, cloud metadata a
 unspecified addresses. A NAT64 prefix of your own network cannot be recognised.
 
 The tools are `why`, `why_dns`, `why_route`, `why_tcp`, `why_tls` and `why_http`. They take no commands,
-paths or flags, and no user name, password or query. Text in fields starting `untrusted_` came from the
+file paths or flags, and no user name, password or query. A URL may carry a path, which is sent. Text in fields starting `untrusted_` came from the
 far end.
 
 These limits hold only when this server is the agent's one way in, started by a command you wrote into

@@ -150,18 +150,18 @@ check_mounts() {
   echo mine >"$TMP/single.html"
   chmod -R a+rwX "$TMP"
 
-  if run --rm -v "$TMP/dir:/usr/share/nginx/html" "$IMAGE" true >/dev/null 2>&1 \
+  if _out=$(run --rm -v "$TMP/dir:/usr/share/nginx/html" "$IMAGE" true 2>&1) \
     && [ "$(cat "$TMP/dir/index.html")" = mine ]; then
     pass mount-dir
   else
-    fail mount-dir "start-up failed or mounted directory was overwritten"
+    fail mount-dir "start-up failed or mounted directory was overwritten: $_out"
   fi
 
-  if run --rm -v "$TMP/single.html:/usr/share/nginx/html/index.html" "$IMAGE" true >/dev/null 2>&1 \
+  if _out=$(run --rm -v "$TMP/single.html:/usr/share/nginx/html/index.html" "$IMAGE" true 2>&1) \
     && [ "$(cat "$TMP/single.html")" = mine ]; then
     pass mount-file
   else
-    fail mount-file "start-up failed or mounted index.html was overwritten"
+    fail mount-file "start-up failed or mounted index.html was overwritten: $_out"
   fi
 }
 

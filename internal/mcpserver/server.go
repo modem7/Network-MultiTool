@@ -193,7 +193,7 @@ func hostPort(scheme, host string, port int) (why.Target, error) {
 	return t, nil
 }
 
-// plainHost reports a colon that is not part of an IPv6 address, such as a port written into the host.
+// plainHost is false for a colon that is not part of an IPv6 address, such as a port written into the host.
 func plainHost(host string) bool {
 	_, err := netip.ParseAddr(host)
 	return err == nil || !strings.Contains(host, ":")

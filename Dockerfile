@@ -10,12 +10,14 @@ COPY cmd cmd
 COPY internal internal
 RUN CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" GOARM="${TARGETVARIANT#v}" \
     go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o /out/why ./cmd/why
-# The licences of everything compiled into it.
+# The licences of Go and of every module compiled into it.
+SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" GOARM="${TARGETVARIANT#v}" \
     go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' ./cmd/why | sort -u \
     | while read -r module dir; do \
         mkdir -p "/out/licenses/$module" && cp "$dir"/LICENSE* "/out/licenses/$module/" || exit 1; \
-    done
+    done \
+    && mkdir -p /out/licenses/go && cp "$(go env GOROOT)/LICENSE" /out/licenses/go/
 
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS minimal
 
