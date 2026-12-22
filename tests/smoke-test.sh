@@ -58,7 +58,7 @@ wait_up() {
 # serves URL HTTP_PORT HTTPS_PORT: the page line names both ports.
 serves() {
   case $(fetch "$1") in
-    "WBITT Network MultiTool (with NGINX) - "*" - HTTP: $2 , HTTPS: $3 . (Formerly praqma/network-multitool)") return 0 ;;
+    "Network MultiTool (with NGINX) - "*" - HTTP: $2 , HTTPS: $3") return 0 ;;
   esac
   return 1
 }
@@ -236,7 +236,7 @@ check_certs() {
 check_why() {
   _out=$(run --rm "$IMAGE" why --help 2>&1)
   case $_out in
-    *"WBITT Network MultiTool"*) fail why-quiet "the start-up line was printed" ;;
+    *"Network MultiTool (with NGINX)"*) fail why-quiet "the start-up line was printed" ;;
     "usage: why"*) pass why-quiet ;;
     *) fail why-quiet "got: $_out" ;;
   esac

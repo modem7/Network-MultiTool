@@ -33,7 +33,7 @@ if [ "$http" = "$https" ]; then
 fi
 
 ip=$(ip -j route get 1 2>/dev/null | jq -r '.[0].prefsrc // empty' 2>/dev/null)
-line="WBITT Network MultiTool (with NGINX) - $(hostname) - ${ip:-unknown} - HTTP: $http , HTTPS: $https . (Formerly praqma/network-multitool)"
+line="Network MultiTool (with NGINX) - $(hostname) - ${ip:-unknown} - HTTP: $http , HTTPS: $https"
 echo "$line"
 
 # A mounted directory or index.html is the user's own: leave it alone.
