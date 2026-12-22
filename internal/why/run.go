@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -66,6 +67,11 @@ func run(ctx context.Context, r *Result, t Target, timeout time.Duration, env En
 		skip(r, later[1:], "no open port")
 		return
 	}
+	if !slices.Contains(later, "tls") {
+		return
+	}
+	check, _, _ := checkTLS(ctx, t, open, timeout, env)
+	r.Checks = append(r.Checks, check)
 }
 
 func skip(r *Result, names []string, why string) {
