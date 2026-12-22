@@ -13,6 +13,7 @@ const (
 	markDevice = 'd' // a network device
 	markError  = 'e' // error text, of which redaction keeps only the kind
 	markHost   = 'h' // the target's name
+	markMAC    = 'm' // a hardware address
 	markName   = 'n' // any other name
 )
 

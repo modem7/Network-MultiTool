@@ -61,6 +61,8 @@ func (x *redactor) evidence(s, host string) string {
 			return x.address(value)
 		case markDevice:
 			return x.name("dev", value)
+		case markMAC:
+			return x.name("mac", value)
 		case markHost:
 			return host
 		case markError:
