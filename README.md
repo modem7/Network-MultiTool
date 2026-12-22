@@ -44,8 +44,8 @@ For a pod on every node, on the node's network, see
 
 | Image | Tags |
 |---|---|
-| minimal | `latest`, `minimal`, `alpine-minimal`, `2`, `2.0`, `2.0.0` |
-| extra | `extra`, `alpine-extra`, `2-extra`, `2.0-extra`, `2.0.0-extra` |
+| minimal | `latest`, `minimal`, `alpine-minimal`, `2`, `2.0`, `2.0.0`, `2.1`, `2.1.0` (from 2.1.0) |
+| extra | `extra`, `alpine-extra`, `2-extra`, `2.0-extra`, `2.0.0-extra`, `2.1-extra`, `2.1.0-extra` (from 2.1.0) |
 | full | `full`, `2-full`, `2.1-full`, `2.1.0-full` (from 2.1.0) |
 
 All are published to Docker Hub (`modem7/network-multitool`) and the GitHub Container Registry
@@ -91,16 +91,18 @@ docker run -d --network host -e HTTP_PORT=1180 -e HTTPS_PORT=11443 modem7/networ
 
 | To use | Needs |
 |---|---|
-| DNS, HTTP, TLS and TCP tools | nothing extra |
-| `ping`, `mtr`, `tcpdump`, `arping`, `fping`, `nping`, `arp-scan`, `iftop` | `NET_RAW` (Docker grants it by default; hardened Kubernetes pods do not) |
+| DNS, HTTP and TLS tools, `nc`, `telnet`, `nmap -sT` | nothing extra |
+| `ping`, `mtr`, `traceroute`, `tcptraceroute`, `tcpdump`, `ngrep`, `arping`, `fping`, `nping`, `arp-scan`, `ndisc6`, `rdisc6`, `iftop`, other `nmap` scans | `NET_RAW` (Docker grants it by default; hardened Kubernetes pods do not) |
 | Changing interfaces or routes, `nft`, `iptables`, `conntrack`, `ipset`, `wg` | `--cap-add NET_ADMIN` |
-| Capturing with `tshark` | `NET_ADMIN` and `NET_RAW` |
+| `nethogs`, capturing with `tshark` | `NET_ADMIN` and `NET_RAW` |
 | `strace` on another process | `SYS_PTRACE` |
 | The host's interfaces, firewall, DHCP or mDNS | `--network host`, with the capabilities above |
 
-`avahi-browse` also needs a running Avahi daemon to talk to; `mdns-scan` does not.
+Without `NET_RAW`, `mtr` and `fping` do not start at all.
 
-The certificate and key in `/certs` are a public test fixture. Never trust them for anything real.
+`chronyc` talks to a running `chronyd`, which the image does not start; `chronyd -Q 'server pool.ntp.org iburst'`
+reports the clock offset without one. `avahi-browse` needs the host's Avahi daemon, through its D-Bus
+socket; `mdns-scan` does not.
 
 ## Checking a release
 

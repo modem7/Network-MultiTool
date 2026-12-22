@@ -89,11 +89,13 @@ reset
 report $? "check rejects a version that is not X.Y.Z"
 
 reset
-! release check 2.0.0-extra
+kept
+! release check 2.0.0-extra && grep -q "is not X.Y.Z" "$ROOT/out"
 report $? "check rejects a version that collides with a variant tag"
 
 reset
-! release check 2.0.0-full
+kept
+! release check 2.0.0-full && grep -q "is not X.Y.Z" "$ROOT/out"
 report $? "check rejects a version that collides with the full tag"
 
 reset
@@ -121,7 +123,7 @@ reset
 kept
 published "$GHCR" 2.0.0-extra other 2026-01-01
 ! release check 2.0.0 && grep -q "already exists" "$ROOT/out"
-report $? "check looks at both registries and both variants"
+report $? "check looks at both registries"
 
 reset
 kept
