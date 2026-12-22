@@ -37,7 +37,8 @@ line="WBITT Network MultiTool (with NGINX) - $(hostname) - ${ip:-unknown} - HTTP
 echo "$line"
 
 # A mounted directory or index.html is the user's own: leave it alone.
-if mount | grep -q "$WEB_ROOT"; then
+# Not "mount": it lists nothing when the line for / is long, as in a many-layer image.
+if grep -q "$WEB_ROOT" /proc/mounts 2>/dev/null; then
   echo "$WEB_ROOT is mounted, so index.html is left as it is."
 elif ! { echo "$line" >"$WEB_ROOT/index.html"; } 2>/dev/null; then
   echo "Warning: cannot write $WEB_ROOT/index.html" >&2
