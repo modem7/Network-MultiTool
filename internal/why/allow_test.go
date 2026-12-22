@@ -1,0 +1,70 @@
+package why
+
+import (
+	"net/netip"
+	"strings"
+	"testing"
+)
+
+func TestParseAllow(t *testing.T) {
+	for _, s := range []string{"", " , "} {
+		if a, err := ParseAllow(s); err != nil || !a.Empty() {
+			t.Errorf("%q: %v %v", s, a, err)
+		}
+	}
+	for _, s := range []string{"10.0.0.0/33", "a b/c", "http://nas", "*.*", "nas:443", ".", "*.", "-x y:z", "a..b"} {
+		if _, err := ParseAllow(s); err == nil {
+			t.Errorf("%q was accepted", s)
+		}
+	}
+}
+
+func TestAllowHost(t *testing.T) {
+	a, err := ParseAllow("nas .home.lan,*.lab 10.0.0.0/8 192.0.2.7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{"nas", "NAS.", "a.home.lan", "b.a.HOME.lan.", "x.lab", "10.1.2.3", "192.0.2.7", "::ffff:10.1.2.3"} {
+		if err := a.Host(h); err != nil {
+			t.Errorf("%s: %v", h, err)
+		}
+	}
+	for _, h := range []string{"home.lan", "evilhome.lan", "a.home.lan.evil.com", "nas2", "lab", "11.0.0.1", "192.0.2.8", "fe80::1%eth0", ""} {
+		if a.Host(h) == nil {
+			t.Errorf("%s was allowed", h)
+		}
+	}
+}
+
+func TestAllowStar(t *testing.T) {
+	a, _ := ParseAllow("*")
+	for _, h := range []string{"example.com", "203.0.113.1"} {
+		if err := a.Host(h); err != nil {
+			t.Errorf("%s: %v", h, err)
+		}
+	}
+}
+
+func TestEmptyAllow(t *testing.T) {
+	var a Allow
+	for _, h := range []string{"nas", "10.0.0.1"} {
+		if err := a.Host(h); err == nil || !strings.Contains(err.Error(), "WHY_ALLOW") {
+			t.Errorf("%s: %v", h, err)
+		}
+	}
+}
+
+func TestRefused(t *testing.T) {
+	for _, s := range []string{"169.254.169.254", "169.254.170.2", "fe80::1", "fe80::1%eth0", "fd00:ec2::254", "fd20:ce::254",
+		"100.100.100.200", "168.63.129.16", "192.0.0.192", "0.0.0.0", "::", "224.0.0.1", "ff02::1",
+		"::ffff:169.254.169.254", "64:ff9b::a9fe:a9fe", "64:ff9b:1::a9fe:a9fe"} {
+		if !Refused(netip.MustParseAddr(s)) {
+			t.Errorf("%s was not refused", s)
+		}
+	}
+	for _, s := range []string{"127.0.0.1", "10.0.0.1", "::1", "fd00::1", "100.100.100.201", "64:ff9b::808:808"} {
+		if Refused(netip.MustParseAddr(s)) {
+			t.Errorf("%s was refused", s)
+		}
+	}
+}

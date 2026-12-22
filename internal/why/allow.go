@@ -1,0 +1,108 @@
+package why
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"slices"
+	"strings"
+)
+
+// Allow says what an agent may test. The zero value allows nothing.
+type Allow struct {
+	all      bool
+	names    []string
+	suffixes []string // each begins with a dot
+	ranges   []netip.Prefix
+}
+
+const allowHelp = "set WHY_ALLOW to names (nas), suffixes (.home.lan), ranges (10.0.0.0/8) or * for any target"
+
+// ParseAllow reads WHY_ALLOW: entries separated by commas or spaces.
+func ParseAllow(s string) (Allow, error) {
+	var a Allow
+	for _, e := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' }) {
+		if e == "*" {
+			a.all = true
+			continue
+		}
+		if p, err := netip.ParsePrefix(e); err == nil {
+			a.ranges = append(a.ranges, p.Masked())
+			continue
+		}
+		if ip, err := netip.ParseAddr(e); err == nil && ip.Zone() == "" {
+			a.ranges = append(a.ranges, netip.PrefixFrom(ip.Unmap(), ip.Unmap().BitLen()))
+			continue
+		}
+		name := normalise(strings.TrimPrefix(e, "*"))
+		if rest, ok := strings.CutPrefix(name, "."); ok && isName(rest) {
+			a.suffixes = append(a.suffixes, name)
+		} else if !strings.HasPrefix(e, "*") && isName(name) {
+			a.names = append(a.names, name)
+		} else {
+			return Allow{}, fmt.Errorf("%q is not a name, suffix or range; %s", clean(e), allowHelp)
+		}
+	}
+	return a, nil
+}
+
+func normalise(name string) string { return strings.TrimSuffix(strings.ToLower(name), ".") }
+
+func isName(s string) bool {
+	for label := range strings.SplitSeq(s, ".") {
+		if label == "" || strings.Trim(label, "abcdefghijklmnopqrstuvwxyz0123456789-_") != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// Empty reports whether nothing is allowed.
+func (a Allow) Empty() bool { return a.Size() == 0 }
+
+// Size is the number of entries.
+func (a Allow) Size() int {
+	n := len(a.names) + len(a.suffixes) + len(a.ranges)
+	if a.all {
+		n++
+	}
+	return n
+}
+
+// Host says whether a name, or an address written as such, may be tested.
+func (a Allow) Host(host string) error {
+	if a.Empty() {
+		return errors.New("nothing may be tested yet: " + allowHelp)
+	}
+	if a.all && host != "" {
+		return nil
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if ip.Zone() == "" && slices.ContainsFunc(a.ranges, func(p netip.Prefix) bool { return p.Contains(ip.Unmap()) }) {
+			return nil
+		}
+	} else if name := normalise(host); slices.Contains(a.names, name) ||
+		slices.ContainsFunc(a.suffixes, func(s string) bool { return strings.HasSuffix(name, s) && isName(name) }) {
+		return nil
+	}
+	return fmt.Errorf("%q is not in WHY_ALLOW, which the person who set up this server controls; %s", clean(host), allowHelp)
+}
+
+// metadata holds the addresses, beyond link-local ones, where clouds serve credentials.
+var metadata = []netip.Addr{
+	netip.MustParseAddr("fd00:ec2::254"), netip.MustParseAddr("fd20:ce::254"), netip.MustParseAddr("100.100.100.200"),
+	netip.MustParseAddr("168.63.129.16"), netip.MustParseAddr("192.0.0.192"),
+}
+
+// The NAT64 prefixes, whose last four bytes are an IPv4 address.
+var nat64 = []netip.Prefix{netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("64:ff9b:1::/48")}
+
+// Refused reports an address an agent may never reach.
+func Refused(a netip.Addr) bool {
+	a = a.WithZone("").Unmap()
+	if slices.ContainsFunc(nat64, func(p netip.Prefix) bool { return p.Contains(a) }) {
+		b := a.As16()
+		a = netip.AddrFrom4([4]byte(b[12:]))
+	}
+	return a.IsLinkLocalUnicast() || a.IsMulticast() || a.IsUnspecified() || slices.Contains(metadata, a)
+}
