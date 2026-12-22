@@ -455,3 +455,41 @@ func TestQuitDoesNotWaitForChecks(t *testing.T) {
 		t.Fatal("still running 2 s after q")
 	}
 }
+
+// Quitting cancels the running checks, and a cancelled check says it failed.
+func TestQuitRecordsNoCancelledResult(t *testing.T) {
+	m := New(Options{Targets: targets(t, "a:1"), Now: time.Now, Check: func(ctx context.Context, _ why.Target) why.Result {
+		<-ctx.Done()
+		return result("The lookup failed.", "dns fail")
+	}})
+	check := m.Init()
+	m.Update(key("q"))
+	run(m, check)
+	shows(t, line(report(m), "a:1"), "not finished")
+	lacks(t, report(m), "lookup failed", "FAIL")
+	if m.ExitCode() != 0 {
+		t.Errorf("exit %d, want 0", m.ExitCode())
+	}
+}
+
+func TestLongPasteIsNeverCut(t *testing.T) {
+	m := board(t, nil)
+	url := "https://nas/" + strings.Repeat("a", 600) + "/end"
+	drive(m, key("a"), tea.PasteMsg{Content: url}, key("enter"))
+	if len(m.rows) != 1 || m.rows[0].target.String() != url {
+		t.Fatalf("the URL was not added whole: %d rows\n%s", len(m.rows), screen(m))
+	}
+	drive(m, key("a"), tea.PasteMsg{Content: "https://nas/" + strings.Repeat("a", 3000)})
+	shows(t, screen(m), "too long")
+	drive(m, key("enter"))
+	if len(m.rows) != 1 {
+		t.Error("part of a too long paste was added")
+	}
+}
+
+func TestNarrowTerminalKeepsTheHost(t *testing.T) {
+	m := board(t, nil, "https://nas.lan.example", "https://db.lan.example")
+	drive(m, tea.WindowSizeMsg{Width: 40, Height: 24})
+	shows(t, screen(m), "nas.", "db.l")
+	lacks(t, screen(m), "https:")
+}

@@ -60,8 +60,18 @@ func (l layout) header() string {
 	return s
 }
 
+// shorten drops the scheme before cutting, so that rows can still be told apart.
+func shorten(label string, width int) string {
+	if ansi.StringWidth(label) > width {
+		if _, rest, found := strings.Cut(label, "://"); found {
+			label = rest
+		}
+	}
+	return ansi.Truncate(label, width, "…")
+}
+
 func (l layout) row(cursor string, r *row, color bool) string {
-	s := cursor + pad(ansi.Truncate(r.label, l.target, "…"), l.target) + " "
+	s := cursor + pad(shorten(r.label, l.target), l.target) + " "
 	for _, name := range columns {
 		text := "-"
 		var style lipgloss.Style

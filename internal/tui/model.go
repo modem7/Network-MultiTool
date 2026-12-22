@@ -60,6 +60,7 @@ type Model struct {
 	mode          mode
 	input, wrong  string // the add field and why it was not accepted
 	scroll        int    // in the details
+	quitting      bool   // later results come from cancelled checks
 }
 
 // New makes the board; Init starts testing its targets.
@@ -128,7 +129,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		if m.mode == adding {
 			// One line, so that several pasted targets are refused and not joined into one.
-			m.type_(why.Shorten(strings.Join(strings.Fields(msg.Content), " "), 500))
+			s := strings.Join(strings.Fields(msg.Content), " ")
+			m.type_(why.Shorten(s, len(s)))
 		}
 	case tea.KeyPressMsg:
 		return m, m.press(msg)
@@ -138,7 +140,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *Model) arrived(msg resultMsg) {
 	i := slices.IndexFunc(m.rows, func(r *row) bool { return r.id == msg.id })
-	if i < 0 {
+	if i < 0 || m.quitting {
 		return
 	}
 	r := m.rows[i]
@@ -155,10 +157,15 @@ func (m *Model) arrived(msg resultMsg) {
 	r.running, r.done, r.at = false, true, m.now()
 }
 
+// maxInput limits the add field. What does not fit is refused whole, as a cut target is another target.
+const maxInput = 2000
+
 func (m *Model) type_(s string) {
-	if len(m.input)+len(s) <= 2000 {
-		m.input, m.wrong = m.input+s, ""
+	if len(m.input)+len(s) > maxInput {
+		m.wrong = "too long to add"
+		return
 	}
+	m.input, m.wrong = m.input+s, ""
 }
 
 func (m *Model) press(msg tea.KeyPressMsg) tea.Cmd {
@@ -236,6 +243,7 @@ func (m *Model) pressAdding(k, text string) tea.Cmd {
 }
 
 func (m *Model) quit() tea.Cmd {
+	m.quitting = true
 	m.stop()
 	return tea.Quit
 }
