@@ -88,7 +88,8 @@ ok    http   200 in 2629 ms (certificate not verified)
 Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-04-12.
 ```
 
-[How to use `why`](https://github.com/modem7/Network-MultiTool/blob/master/docs/why.md). From 2.3.0, `why mcp` offers the same checks to AI agents, which can
+[How to use `why`](https://github.com/modem7/Network-MultiTool/blob/master/docs/why.md), and `why watch` (in releases
+after 2.4.0) to log changes over time. From 2.3.0, `why mcp` offers the same checks to AI agents, which can
 test nothing until you list it: see [agent access](https://github.com/modem7/Network-MultiTool/blob/master/docs/agents.md).
 
 ## Documentation

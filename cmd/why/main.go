@@ -20,12 +20,16 @@ import (
 var version = "dev" // set by the build
 
 const usage = `usage: why [--json] [--redact] [--timeout DURATION] TARGET
+       why watch [--interval DURATION] [--for DURATION] [options] TARGET
+                  repeat the checks, with the gateway and DNS resolver, and print what changes
        why mcp    serve these checks to an AI agent on stdin and stdout; WHY_ALLOW lists what it may test
 
 TARGET is a URL (http, https or tls), host:port or a bare host.
   --json              print one JSON object
   --redact            swap addresses and names for placeholders, to share the output
   --timeout DURATION  limit for each network step (default 5s)
+  --interval DURATION time between rounds of a watch (default 10s, at least 1s)
+  --for DURATION      end a watch after this long (default: at Ctrl-C)
 
 Exit code: 0 no failure, 1 a check failed, 2 wrong usage.
 `
@@ -37,6 +41,9 @@ func main() {
 func run(args []string, stdout, stderr io.Writer, env why.Env) int {
 	if len(args) > 0 && args[0] == "mcp" {
 		return serve(args[1:], stderr, env)
+	}
+	if len(args) > 0 && args[0] == "watch" {
+		return watch(args[1:], stdout, stderr, env)
 	}
 	fs := flag.NewFlagSet("why", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
