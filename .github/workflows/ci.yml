@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [master, revamp]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: ShellCheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck
+
+      - name: Hadolint
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: Dockerfile
+          ignore: DL3018
+
+  test:
+    name: test ${{ matrix.variant }} (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [minimal, extra]
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Pull the 2022 image
+        run: |
+          tag=latest
+          if [ "${{ matrix.variant }}" = extra ]; then tag=alpine-extra; fi
+          docker pull "modem7/network-multitool:$tag"
+          docker tag "modem7/network-multitool:$tag" local/nm:${{ matrix.variant }}
+
+      - name: Smoke test
+        run: sh tests/smoke-test.sh local/nm:${{ matrix.variant }} ${{ matrix.variant }}

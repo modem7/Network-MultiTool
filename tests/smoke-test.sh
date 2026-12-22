@@ -1,0 +1,218 @@
+#!/bin/sh
+# Smoke test for a built image.
+# Usage: smoke-test.sh IMAGE VARIANT   (VARIANT: minimal or extra; PLATFORM is optional)
+set -u
+
+IMAGE=${1:?usage: smoke-test.sh IMAGE VARIANT}
+VARIANT=${2:?usage: smoke-test.sh IMAGE VARIANT}
+NAME="nm-smoke-$$"
+TMP=$(mktemp -d)
+FAILED=0
+
+case $VARIANT in
+  minimal|extra) ;;
+  *) echo "unknown variant: $VARIANT" >&2; exit 2 ;;
+esac
+
+cleanup() {
+  docker rm -f "$NAME" >/dev/null 2>&1
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+run() {
+  docker run ${PLATFORM:+--platform "$PLATFORM"} "$@"
+}
+
+pass() {
+  printf 'PASS %s\n' "$1"
+}
+
+fail() {
+  printf 'FAIL %s: %s\n' "$1" "$2"
+  FAILED=1
+}
+
+fetch() {
+  docker exec "$NAME" curl -fsSk --max-time 5 "$1" 2>/dev/null
+}
+
+# start [docker run options]: run the image detached and wait for a web server.
+start() {
+  docker rm -f "$NAME" >/dev/null 2>&1
+  run -d --name "$NAME" "$@" "$IMAGE" >/dev/null || return 1
+  wait_up
+}
+
+wait_up() {
+  _i=0
+  while [ "$_i" -lt 30 ]; do
+    docker exec "$NAME" sh -c 'pgrep nginx >/dev/null' 2>/dev/null && { sleep 1; return 0; }
+    _i=$((_i + 1))
+    sleep 1
+  done
+  return 1
+}
+
+# serves URL HTTP_PORT HTTPS_PORT: the page line names both ports.
+serves() {
+  case $(fetch "$1") in
+    "WBITT Network MultiTool (with NGINX) - "*" - HTTP: $2 , HTTPS: $3 . (Formerly praqma/network-multitool)") return 0 ;;
+  esac
+  return 1
+}
+
+check_nginx_config() {
+  if docker exec "$NAME" nginx -t >/dev/null 2>&1; then
+    pass nginx-config
+  else
+    fail nginx-config "nginx -t failed"
+  fi
+}
+
+check_default() {
+  start || { fail page-default "did not start"; return; }
+  check_nginx_config
+  if serves http://localhost:80/ 80 443 && serves https://localhost:443/ 80 443; then
+    pass page-default
+  else
+    fail page-default "got: $(fetch http://localhost:80/)"
+  fi
+}
+
+check_custom_ports() {
+  start -e HTTP_PORT=1180 -e HTTPS_PORT=11443 || { fail ports-custom "did not start"; return; }
+  if serves http://localhost:1180/ 1180 11443 && serves https://localhost:11443/ 1180 11443 \
+    && ! fetch http://localhost:80/ >/dev/null; then
+    pass ports-custom
+  else
+    fail ports-custom "custom ports not served"
+  fi
+
+  if docker restart "$NAME" >/dev/null && wait_up \
+    && serves http://localhost:1180/ 1180 11443 && serves https://localhost:11443/ 1180 11443; then
+    pass restart
+  else
+    fail restart "custom ports not served after a restart"
+  fi
+}
+
+check_swapped_ports() {
+  start -e HTTP_PORT=443 -e HTTPS_PORT=80 || { fail ports-swapped "did not start"; return; }
+  if serves http://localhost:443/ 443 80 && serves https://localhost:80/ 443 80; then
+    pass ports-swapped
+  else
+    fail ports-swapped "swapped ports not served"
+  fi
+}
+
+# rejects NAMED_VARIABLE [env options]: start-up stops and names the variable.
+rejects() {
+  _var=$1
+  shift
+  if _out=$(run --rm "$@" "$IMAGE" true 2>&1); then
+    return 1
+  fi
+  case $_out in
+    *"Invalid"*"$_var"*) return 0 ;;
+  esac
+  return 1
+}
+
+check_invalid_ports() {
+  _bad=""
+  for _value in 0 65536 080 abc; do
+    rejects HTTP_PORT -e "HTTP_PORT=$_value" || _bad="$_bad HTTP_PORT=$_value"
+    rejects HTTPS_PORT -e "HTTPS_PORT=$_value" || _bad="$_bad HTTPS_PORT=$_value"
+  done
+  rejects HTTP_PORT -e HTTP_PORT=8080 -e HTTPS_PORT=8080 || _bad="$_bad equal-ports"
+  if [ -z "$_bad" ]; then
+    pass ports-invalid
+  else
+    fail ports-invalid "accepted:$_bad"
+  fi
+}
+
+check_mounts() {
+  mkdir "$TMP/dir"
+  echo mine >"$TMP/dir/index.html"
+  echo mine >"$TMP/single.html"
+  chmod -R a+rwX "$TMP"
+
+  run --rm -v "$TMP/dir:/usr/share/nginx/html" "$IMAGE" true >/dev/null 2>&1
+  if [ "$(cat "$TMP/dir/index.html")" = mine ]; then
+    pass mount-dir
+  else
+    fail mount-dir "mounted directory was overwritten"
+  fi
+
+  run --rm -v "$TMP/single.html:/usr/share/nginx/html/index.html" "$IMAGE" true >/dev/null 2>&1
+  if [ "$(cat "$TMP/single.html")" = mine ]; then
+    pass mount-file
+  else
+    fail mount-file "mounted index.html was overwritten"
+  fi
+}
+
+check_no_network() {
+  _out=$(run --rm --network none "$IMAGE" true 2>&1)
+  _status=$?
+  case "$_status $_out" in
+    "0 "*" - unknown - "*) pass no-network ;;
+    *) fail no-network "exit $_status: $_out" ;;
+  esac
+}
+
+check_command_override() {
+  if run --rm "$IMAGE" echo ok 2>/dev/null | grep -qx ok; then
+    pass command-override
+  else
+    fail command-override "command was not run"
+  fi
+}
+
+check_entrypoint_paths() {
+  if run --rm --entrypoint sh "$IMAGE" -c 'test -x /docker/entrypoint.sh && test -x /docker-entrypoint.sh' >/dev/null 2>&1; then
+    pass entrypoint-paths
+  else
+    fail entrypoint-paths "an entrypoint path is missing or not executable"
+  fi
+}
+
+check_certs() {
+  if run --rm --entrypoint sh "$IMAGE" -c 'test -s /certs/server.key && openssl x509 -noout -subject -in /certs/server.crt | grep -q localhost' >/dev/null 2>&1; then
+    pass certs
+  else
+    fail certs "certificate or key missing"
+  fi
+}
+
+# tools CHECK_NAME TOOL...
+tools() {
+  _check=$1
+  shift
+  # shellcheck disable=SC2016
+  if ! _missing=$(run --rm --entrypoint sh "$IMAGE" -c 'for t in "$@"; do command -v "$t" >/dev/null || printf " %s" "$t"; done' sh "$@"); then
+    fail "$_check" "could not run the image"
+  elif [ -z "$_missing" ]; then
+    pass "$_check"
+  else
+    fail "$_check" "missing:$_missing"
+  fi
+}
+
+check_default
+check_custom_ports
+check_swapped_ports
+check_invalid_ports
+check_mounts
+check_no_network
+check_command_override
+check_entrypoint_paths
+check_certs
+tools tools-minimal bash dig nslookup telnet curl ip ping jq mtr netstat nginx ssh openssl rsync tcpdump tcptraceroute wget ps
+if [ "$VARIANT" = extra ]; then
+  tools tools-extra ab ethtool git iperf3 lftp mysql nc snmpget nmap psql smbclient socat tshark
+fi
+
+exit "$FAILED"
