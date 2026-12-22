@@ -20,7 +20,6 @@ Upstream (`wbitt/Network-MultiTool`) is maintained and publishes by hand, with n
 - Wordle and the other archived images.
 - An OpenShift variant (never published by this repo) or a Fedora variant.
 - Keeping upstream merges clean.
-- Leaving GitHub's fork network.
 - New tools beyond what upstream ships.
 
 ## Approaches
@@ -91,7 +90,7 @@ Local testing is limited: this PC has no Docker, and the worker offers `docker b
 
 - Apply the `DefaultRepo` baseline, keeping what is repo-specific.
 - `.github/settings.yml`: `_extends: .github`, fixed topic typo (`mutitool`).
-- `renovate.json`: `github>modem7/renovate-config` plus `"forkProcessing": "enabled"`, because Renovate skips forks by default. Digest and patch updates automerge once CI passes; merging publishes nothing.
+- `renovate.json`: `github>modem7/renovate-config`. `"forkProcessing": "enabled"` is added only if the repo is still a fork, because Renovate skips forks by default. Digest and patch updates automerge once CI passes; merging publishes nothing.
 - `LICENSE`: keep `Copyright (c) 2019 Praqma`, add `Copyright (c) 2026 modem7`.
 - `README.md`: rewritten (what it is, tags, tools, usage, Kubernetes, verifying signatures, upgrading from the 2022 image, credits to Praqma and WBITT).
 - Add `kubernetes/multitool-daemonset.yaml`, adapted from upstream.
@@ -102,7 +101,7 @@ Local testing is limited: this PC has no Docker, and the worker offers `docker b
 ## What the owner does or approves
 
 1. Approve unarchiving the repo.
-2. Enable Actions (GitHub disables them on forks).
+2. Leave the fork network (Settings, Danger Zone), after unarchiving and before the first pull request. It is permanent and drops the repo's issues and pull requests; git history stays. Then check that Actions is enabled.
 3. Add the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets (the token needs read, write and delete scope to update the description), and make the GHCR package public after the first push.
 4. Approve the merge, the `1.0.0` retag and the `v2.0.0` tag.
 5. Tag a new release when package or base updates are worth publishing.
