@@ -32,6 +32,22 @@ jobs:
       - name: Release script test
         run: sh tests/release-test.sh
 
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Format, vet and test
+        run: |
+          test -z "$(gofmt -l cmd internal)"
+          go vet ./...
+          go test ./...
+
   test:
     name: test ${{ matrix.variant }} (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
@@ -79,6 +95,10 @@ jobs:
 
       - name: Start-up check
         run: docker run --rm --platform linux/arm/v7 local/nm:${{ matrix.variant }} nginx -t
+
+      - name: why starts
+        if: matrix.variant == 'full'
+        run: docker run --rm --platform linux/arm/v7 local/nm:full why --help
 
   scan:
     name: scan ${{ matrix.variant }}

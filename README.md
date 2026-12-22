@@ -70,6 +70,42 @@ All are published to Docker Hub (`modem7/network-multitool`) and the GitHub Cont
 
 `apk add` works inside the container for anything else.
 
+## why
+
+`full` (from 2.2.0) has `why`, which says where a connection fails and what usually causes it.
+
+```bash
+docker run --rm modem7/network-multitool:full why https://nas.home.lan
+```
+
+```
+ok    dns    nas.home.lan -> 192.168.1.20 (resolver 192.168.1.1)
+ok    route  via 172.17.0.1 dev eth0 from 172.17.0.2
+ok    tcp    port 443 open
+FAIL  tls    certificate expired on 2026-12-19
+ok    http   200 in 41 ms (certificate not verified)
+Verdict: The certificate or TLS set-up is at fault: certificate expired on 2026-12-19.
+```
+
+`why [--json] [--timeout DURATION] TARGET`, where `TARGET` is a URL (`http`, `https` or `tls`),
+`host:port` or a bare host.
+
+| Check | Looks at | Runs for |
+|---|---|---|
+| `dns` | Addresses returned and where they came from | a name |
+| `route` | Source address, interface and gateway | all |
+| `tcp` | Each address: open, refused or timed out | a port is known |
+| `tls` | Chain, name and expiry (warns under 14 days) | `https`, `tls`, port 443 |
+| `http` | One `GET`: status, redirect, time, clock difference | `http`, `https` |
+
+- It only looks. It follows no redirect, reads no body, does not ping and needs no capabilities.
+- It uses no proxy, and says so if one is set.
+- A user name, password or query in a URL is not sent over a connection whose certificate did not verify.
+- `--timeout` limits each step (default `5s`). At most 8 addresses of a name are tested.
+- Exit code: `0` no failure, `1` a check failed, `2` wrong usage. `--json` prints one object.
+- A default Docker network has no IPv6, so a name with IPv6 addresses gets a warning there.
+- It sees only what the container sees: not switches, access points or the far end's rules.
+
 ## Settings
 
 | Setting | Default | What it does |

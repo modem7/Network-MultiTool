@@ -7,6 +7,7 @@ A container image of network troubleshooting tools with a small nginx test serve
 | Path | What it is |
 |---|---|
 | `Dockerfile` | Three targets: `minimal`, `extra` on top of it, and `full` on top of `extra` |
+| `cmd/why/`, `internal/why/` | The `why` command (Go, standard library only), in `full` |
 | `entrypoint.sh` | POSIX sh: checks the ports, writes the page, sets the ports, runs the command |
 | `nginx.conf` | The two `listen` lines end in markers the entrypoint rewrites |
 | `tests/smoke-test.sh` | Behaviour every built image must have |
@@ -20,6 +21,7 @@ A container image of network troubleshooting tools with a small nginx test serve
 docker build --target minimal -t nm:minimal .
 sh tests/smoke-test.sh nm:minimal minimal   # and the same for extra and full
 sh tests/release-test.sh
+go vet ./... && go test ./...    # on Linux
 git ls-files -z '*.sh' | xargs -0 shellcheck
 ```
 
