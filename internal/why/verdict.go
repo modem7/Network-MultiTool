@@ -1,9 +1,53 @@
 package why
 
-// verdict says what the checks add up to.
+import "strings"
+
+// verdict names the first failure and what usually causes it, apart from what was seen.
 func verdict(r Result, t Target) string {
-	if t.Port == 0 && r.ExitCode() == 0 {
-		return "No port was given, so nothing was connected to."
+	for _, c := range r.Checks {
+		if c.Status != Fail {
+			continue
+		}
+		switch c.Name {
+		case "dns":
+			if strings.Contains(c.Evidence, "no such name") {
+				return "The name does not resolve. Likely: a typo, a missing record, or the wrong DNS server."
+			}
+			return "The lookup failed. Likely: the DNS server is down or cannot be reached from here."
+		case "route":
+			return "No route to the address. Likely: no default gateway, or no IPv6 on this network."
+		case "tcp":
+			switch {
+			case strings.Contains(c.Evidence, "refused"):
+				return "Nothing is listening on the port, or a firewall rejects it. Likely: the service is stopped or on another port."
+			case strings.Contains(c.Evidence, "timed out"):
+				return "No answer on the port. Likely: a firewall drops it, or the host is down."
+			}
+			return "The port could not be reached: " + c.Evidence + "."
+		case "tls":
+			return "The certificate or TLS set-up is at fault: " + c.Evidence + "."
+		}
+		if strings.HasPrefix(c.Evidence, "5") {
+			return "The server answered with an error. Likely: the application behind it is failing."
+		}
+		return "The web request failed: " + c.Evidence + "."
 	}
-	return ""
+
+	var warnings []string
+	for _, c := range r.Checks {
+		if c.Status == Warn {
+			warnings = append(warnings, c.Name+": "+c.Evidence)
+		}
+	}
+	found := "Every check passed."
+	if len(warnings) > 0 {
+		found = "No failure, but " + strings.Join(warnings, "; ") + "."
+	}
+	if t.Port == 0 {
+		if len(warnings) == 0 {
+			found = ""
+		}
+		return strings.TrimSpace("No port was given, so nothing was connected to. " + found)
+	}
+	return found
 }

@@ -67,11 +67,15 @@ func run(ctx context.Context, r *Result, t Target, timeout time.Duration, env En
 		skip(r, later[1:], "no open port")
 		return
 	}
-	if !slices.Contains(later, "tls") {
-		return
+	use, verified := open[0], true
+	if slices.Contains(later, "tls") {
+		var check Check
+		check, use, verified = checkTLS(ctx, t, open, timeout, env)
+		r.Checks = append(r.Checks, check)
 	}
-	check, _, _ := checkTLS(ctx, t, open, timeout, env)
-	r.Checks = append(r.Checks, check)
+	if slices.Contains(later, "http") {
+		r.Checks = append(r.Checks, checkHTTP(ctx, t, use, verified, timeout, env))
+	}
 }
 
 func skip(r *Result, names []string, why string) {
