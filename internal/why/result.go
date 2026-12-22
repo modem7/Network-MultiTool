@@ -74,16 +74,19 @@ func WriteText(w io.Writer, r Result) {
 	fmt.Fprintf(w, "Verdict: %s\n", r.Verdict)
 }
 
-// clean makes text from the other end safe to print: no control or format characters, at most 200.
-func clean(s string) string {
-	out := []rune(strings.Map(func(r rune) rune {
+// clean makes text from the other end safe to print, in at most 200 characters.
+func clean(s string) string { return Shorten(s, 200) }
+
+// Shorten removes control and format characters and keeps at most max characters.
+func Shorten(s string, max int) string {
+	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return -1
 		}
 		return r
-	}, s))
-	if len(out) > 200 {
-		out = out[:200]
+	}, s)
+	if r := []rune(s); len(r) > max {
+		return string(r[:max])
 	}
-	return string(out)
+	return s
 }
