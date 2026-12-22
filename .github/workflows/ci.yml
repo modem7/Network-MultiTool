@@ -107,12 +107,3 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: ${{ startsWith(github.ref, 'refs/tags/') && '1' || '0' }}
-
-  # TEMPORARY: what does GHCR answer for a package that does not exist yet?
-  ghcr-probe:
-    runs-on: ubuntu-latest
-    permissions:
-      packages: read
-    steps:
-      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
-      - run: crane ls ghcr.io/modem7/network-multitool || true
