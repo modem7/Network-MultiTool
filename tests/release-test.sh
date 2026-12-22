@@ -93,6 +93,10 @@ reset
 report $? "check rejects a version that collides with a variant tag"
 
 reset
+! release check 2.0.0-full
+report $? "check rejects a version that collides with the full tag"
+
+reset
 kept
 release check 2.0.0
 report $? "check accepts a first release"
@@ -120,6 +124,12 @@ published "$GHCR" 2.0.0-extra other 2026-01-01
 report $? "check looks at both registries and both variants"
 
 reset
+kept
+published "$GHCR" 2.0.0-full other 2026-01-01
+! release check 2.0.0 && grep -q "already exists" "$ROOT/out"
+report $? "check refuses when only the full tag exists"
+
+reset
 : >"$FAKE/error"
 ! release check 2.0.0 && grep -q "cannot list" "$ROOT/out"
 report $? "check stops when the registry cannot be read"
@@ -135,6 +145,9 @@ for repo in "$HUB" "$GHCR"; do
   done
   for tag in alpine-extra extra 2-extra 2.0-extra; do
     moved "$repo" 2.0.0-extra "$tag" || _ok=1
+  done
+  for tag in full 2-full 2.0-full; do
+    moved "$repo" 2.0.0-full "$tag" || _ok=1
   done
 done
 report "$_ok" "promote points every moving tag at the right image in both registries"
@@ -153,13 +166,13 @@ reset
 kept
 published "$HUB" 2.1.0 abc 2026-01-01
 release promote 2.0.1 && moved "$HUB" 2.0.1 2.0 && moved "$GHCR" 2.0.1-extra 2.0-extra \
-  && [ "$(grep -c '^tag ' "$FAKE/log")" -eq 4 ]
+  && moved "$GHCR" 2.0.1-full 2.0-full && [ "$(grep -c '^tag ' "$FAKE/log")" -eq 6 ]
 report $? "promote moves only the minor tags for a patch to an older minor"
 
 reset
 kept
 published "$HUB" 2.10.0 abc 2026-01-01
-release promote 2.9.0 && moved "$HUB" 2.9.0 2.9 && [ "$(grep -c '^tag ' "$FAKE/log")" -eq 4 ]
+release promote 2.9.0 && moved "$HUB" 2.9.0 2.9 && [ "$(grep -c '^tag ' "$FAKE/log")" -eq 6 ]
 report $? "promote compares versions as numbers"
 
 IDENTITY=https://github.com/modem7/Network-MultiTool/.github/workflows/release.yml@refs/tags/v2.0.0
@@ -167,10 +180,10 @@ ISSUER=https://token.actions.githubusercontent.com
 
 reset
 release sign 2.0.0 \
-  && [ "$(grep -c '^cosign sign --yes --recursive ' "$FAKE/log")" -eq 4 ] \
-  && [ "$(grep -c "^cosign verify --certificate-identity $IDENTITY --certificate-oidc-issuer $ISSUER " "$FAKE/log")" -eq 4 ] \
-  && [ "$(grep -c '^cosign attest --yes --type spdxjson ' "$FAKE/log")" -eq 12 ] \
-  && [ "$(grep -c '^syft ' "$FAKE/log")" -eq 12 ] && ! logged "--key"
+  && [ "$(grep -c '^cosign sign --yes --recursive ' "$FAKE/log")" -eq 6 ] \
+  && [ "$(grep -c "^cosign verify --certificate-identity $IDENTITY --certificate-oidc-issuer $ISSUER " "$FAKE/log")" -eq 6 ] \
+  && [ "$(grep -c '^cosign attest --yes --type spdxjson ' "$FAKE/log")" -eq 18 ] \
+  && [ "$(grep -c '^syft ' "$FAKE/log")" -eq 18 ] && ! logged "--key"
 report $? "sign signs keyless, verifies the signer and attests an SBOM for each platform"
 
 reset

@@ -2,15 +2,15 @@
 # Release steps run by .github/workflows/release.yml. Needs crane and jq; sign also needs cosign and syft.
 #
 #   release.sh check      stop before building if the version is bad or already taken
-#   release.sh sign       sign both images and attest an SBOM for each platform
+#   release.sh sign       sign the three images and attest an SBOM for each platform
 #   release.sh promote    point the moving tags (latest, 2, ...) at this version
 #   release.sh keep-2022  keep the 2022 images as 1.0.0 and 1.0.0-extra
 #
 # Env: VERSION (the tag without "v"). Signing is keyless: it needs the
 # workflow's id-token.
 #
-# A version tag is built once. After a failed release, delete its X.Y.Z and
-# X.Y.Z-extra tags by hand or release the next version.
+# A version tag is built once. After a failed release, delete its X.Y.Z,
+# X.Y.Z-extra and X.Y.Z-full tags by hand or release the next version.
 set -eu
 
 HUB=modem7/network-multitool
@@ -65,7 +65,7 @@ check() {
   valid_version
   require_kept
   for repo in "$HUB" "$GHCR"; do
-    for tag in "$VERSION" "$VERSION-extra"; do
+    for tag in "$VERSION" "$VERSION-extra" "$VERSION-full"; do
       if has_tag "$repo" "$tag"; then
         die "$repo:$tag already exists: delete it or choose a new version"
       fi
@@ -76,7 +76,7 @@ check() {
 sign() {
   valid_version
   for repo in "$HUB" "$GHCR"; do
-    for tag in "$VERSION" "$VERSION-extra"; do
+    for tag in "$VERSION" "$VERSION-extra" "$VERSION-full"; do
       digest=$(crane digest "$repo:$tag")
       cosign sign --yes --recursive "$repo@$digest"
       # Nothing is promoted unless the signature verifies as published.
@@ -127,14 +127,17 @@ promote() {
     if [ "$newest" = "$VERSION" ]; then
       move "$repo" "$VERSION" latest alpine-minimal minimal
       move "$repo" "$VERSION-extra" alpine-extra extra
+      move "$repo" "$VERSION-full" full
     fi
     if [ "$newest_major" = "$VERSION" ]; then
       move "$repo" "$VERSION" "$major"
       move "$repo" "$VERSION-extra" "$major-extra"
+      move "$repo" "$VERSION-full" "$major-full"
     fi
     if [ "$newest_minor" = "$VERSION" ]; then
       move "$repo" "$VERSION" "$minor"
       move "$repo" "$VERSION-extra" "$minor-extra"
+      move "$repo" "$VERSION-full" "$minor-full"
     fi
   done
 }
