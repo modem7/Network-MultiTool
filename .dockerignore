@@ -2,3 +2,6 @@
 !entrypoint.sh
 !index.html
 !nginx.conf
+!go.mod
+!cmd
+!internal

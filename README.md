@@ -44,9 +44,9 @@ For a pod on every node, on the node's network, see
 
 | Image | Tags |
 |---|---|
-| minimal | `latest`, `minimal`, `alpine-minimal`, `2`, `2.0`, `2.0.0`, `2.1`, `2.1.0` (from 2.1.0) |
-| extra | `extra`, `alpine-extra`, `2-extra`, `2.0-extra`, `2.0.0-extra`, `2.1-extra`, `2.1.0-extra` (from 2.1.0) |
-| full | `full`, `2-full`, `2.1-full`, `2.1.0-full` (from 2.1.0) |
+| minimal | `latest`, `minimal`, `alpine-minimal`, `2`, `2.0`, `2.0.0`, `2.1`, `2.1.0`, `2.2`, `2.2.0` |
+| extra | `extra`, `alpine-extra`, `2-extra`, `2.0-extra`, `2.0.0-extra`, `2.1-extra`, `2.1.0-extra`, `2.2-extra`, `2.2.0-extra` |
+| full | `full`, `2-full`, `2.1-full`, `2.1.0-full`, `2.2-full`, `2.2.0-full` |
 
 All are published to Docker Hub (`modem7/network-multitool`) and the GitHub Container Registry
 (`ghcr.io/modem7/network-multitool`). Pin a version tag if you need the same tools every time.
@@ -57,7 +57,7 @@ All are published to Docker Hub (`modem7/network-multitool`) and the GitHub Cont
 | Job | minimal | added by extra | added by full |
 |---|---|---|---|
 | DNS | `dig`, `nslookup` | | `ldns-dane` and other ldns tools |
-| Reachability and path | `ping`, `mtr`, `tracepath`, `traceroute`, `tcptraceroute`, `arping` | `nmap` | `fping`, `nping`, `arp-scan`, `ndisc6`, `rdisc6` |
+| Reachability and path | `ping`, `mtr`, `tracepath`, `traceroute`, `tcptraceroute`, `arping` | `nmap` | `fping`, `nping`, `arp-scan`, `ndisc6`, `rdisc6`, `why` |
 | Interfaces and sockets | `ip`, `ss`, `netstat`, `ifconfig`, `route` | `ethtool` | `wg`, `iftop`, `nethogs`, `lsof` |
 | HTTP and TLS | `curl`, `wget`, `openssl`, `nginx` | `ab` | `http` (HTTPie), `step` |
 | Raw connections | `telnet`, `nc` | `socat`, `iperf3`, OpenBSD `nc` | `websocat` |
@@ -70,6 +70,44 @@ All are published to Docker Hub (`modem7/network-multitool`) and the GitHub Cont
 
 `apk add` works inside the container for anything else.
 
+## why
+
+`full` (from 2.2.0) has `why`, which says where a connection fails and, for most failures, what usually causes it.
+
+```bash
+docker run --rm modem7/network-multitool:full why https://expired.badssl.com
+```
+
+```
+ok    dns    expired.badssl.com -> 104.154.89.105 (resolver 192.168.1.1)
+ok    route  via 172.17.0.1 dev eth0 from 172.17.0.2
+ok    tcp    port 443 open
+FAIL  tls    certificate expired on 2015-04-12
+ok    http   200 in 2629 ms (certificate not verified)
+Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-04-12.
+```
+
+`why [--json] [--timeout DURATION] TARGET`, where `TARGET` is a URL (`http`, `https` or `tls`),
+`host:port` or a bare host.
+
+| Check | Looks at | Runs for |
+|---|---|---|
+| `dns` | Addresses returned and where they came from | a name |
+| `route` | Source address, interface and gateway | all |
+| `tcp` | Each address: open, refused or timed out | a port is known |
+| `tls` | Chain, name and expiry (warns under 14 days) | `https`, `tls`, `host:443` |
+| `http` | One `GET`: status, redirect, time, clock difference | `http`, `https` |
+
+- It only looks. It follows no redirect, reads no body, does not ping and needs no capabilities.
+- It uses no proxy, and says so if one is set.
+- A user name, password or query in a URL is never printed, and is not sent over a connection whose certificate
+  did not verify.
+- `--timeout` limits each step (default `5s`); the name lookup gets that for each DNS server, up to 3. At most 8 addresses of a name are tested.
+- Exit code: `0` no failure, `1` a check failed, `2` wrong usage. `--json` prints one object.
+- A default Docker network has no IPv6: there, a name with both IPv4 and IPv6 addresses gets a warning, and an
+  IPv6-only target fails.
+- It sees only what the container sees: not switches, access points or the far end's rules.
+
 ## Settings
 
 | Setting | Default | What it does |
@@ -77,7 +115,8 @@ All are published to Docker Hub (`modem7/network-multitool`) and the GitHub Cont
 | `HTTP_PORT` | `80` | Port the web server listens on for HTTP |
 | `HTTPS_PORT` | `443` | Port for HTTPS, with a self-signed certificate |
 
-Both must be numbers from 1 to 65535 and must differ, or the container stops with a message.
+Both must be numbers from 1 to 65535 and must differ, or the container stops with a message
+(`why` ignores them).
 Mount your own directory, or your own `index.html`, at `/usr/share/nginx/html` and it is left as it is.
 Any command you give replaces the web server.
 

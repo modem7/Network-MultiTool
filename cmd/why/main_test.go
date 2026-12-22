@@ -1,0 +1,48 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net/netip"
+	"strings"
+	"testing"
+
+	"github.com/modem7/Network-MultiTool/internal/why"
+)
+
+func call(args ...string) (int, string, string) {
+	var out, errOut bytes.Buffer
+	code := run(args, &out, &errOut, why.Env{
+		Route: func(context.Context, netip.Addr) (why.Route, error) { return why.Route{}, errors.New("none") },
+	})
+	return code, out.String(), errOut.String()
+}
+
+func TestRunUsage(t *testing.T) {
+	for _, args := range [][]string{{}, {"a", "b"}, {"--nope", "a"}, {"ftp://a"}, {"--timeout", "0s", "a"}} {
+		if code, _, errOut := call(args...); code != 2 || errOut == "" {
+			t.Errorf("%v: code %d, stderr %q", args, code, errOut)
+		}
+	}
+	if code, out, _ := call("--help"); code != 0 || !strings.Contains(out, "usage: why") {
+		t.Errorf("--help: code %d, out %q", code, out)
+	}
+}
+
+func TestRunErrorsHidePassword(t *testing.T) {
+	const url = "https://u:s3cret@nas/"
+	for _, args := range [][]string{{"--timeout", url}, {"--json=" + url, "nas"}, {"-" + url}, {"--timeout=" + url}} {
+		code, out, errOut := call(args...)
+		if code != 2 || strings.Contains(out+errOut, "s3cret") {
+			t.Errorf("%v: code %d, %q", args, code, out+errOut)
+		}
+	}
+}
+
+func TestRunOptionsAfterTarget(t *testing.T) {
+	code, out, errOut := call("192.0.2.1:443", "--json", "--timeout", "10ms")
+	if code == 2 || !strings.Contains(out, `"schema": 1`) {
+		t.Errorf("code %d, out %q, stderr %q", code, out, errOut)
+	}
+}

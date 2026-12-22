@@ -1,0 +1,143 @@
+package why
+
+import (
+	"context"
+	"fmt"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// maxAddresses limits how many addresses of one name are tested.
+const maxAddresses = 8
+
+// Run checks the target. A check that depends on a failed one is skipped.
+func Run(ctx context.Context, t Target, timeout time.Duration, env Env) Result {
+	r := Result{Schema: 1, Target: t.String(), Notes: proxyNotes(env), Checks: []Check{}}
+	run(ctx, &r, t, timeout, env)
+	r.Verdict = verdict(r, t)
+	return r
+}
+
+func run(ctx context.Context, r *Result, t Target, timeout time.Duration, env Env) {
+	var later []string
+	if t.Port != 0 {
+		later = append(later, "tcp")
+		if t.Scheme == "https" || t.Scheme == "tls" || t.Scheme == "" && t.Port == 443 {
+			later = append(later, "tls")
+		}
+		if t.Scheme == "http" || t.Scheme == "https" {
+			later = append(later, "http")
+		}
+	}
+
+	var addrs []netip.Addr
+	if a, err := netip.ParseAddr(t.Host); err == nil {
+		addrs = []netip.Addr{a.Unmap()}
+	} else {
+		var dns Check
+		dns, addrs = checkDNS(ctx, t.Host, timeout, env)
+		r.Checks = append(r.Checks, dns)
+		if dns.Status == Fail {
+			skip(r, append([]string{"route"}, later...), "no address to test")
+			return
+		}
+	}
+
+	dropped := max(len(addrs)-maxAddresses, 0)
+	addrs = addrs[:len(addrs)-dropped]
+	route, routed := checkRoute(ctx, addrs, timeout, env)
+	if dropped > 0 {
+		route.Evidence += fmt.Sprintf("; %d more addresses not tested", dropped)
+	}
+	r.Checks = append(r.Checks, route)
+	if len(routed) == 0 {
+		skip(r, later, "no route")
+		return
+	}
+	if t.Port == 0 {
+		return
+	}
+
+	tcp, open := checkTCP(ctx, routed, t.Port, timeout)
+	r.Checks = append(r.Checks, tcp)
+	if len(open) == 0 {
+		skip(r, later[1:], "no open port")
+		return
+	}
+	use, verified := open[0], true
+	if slices.Contains(later, "tls") {
+		var check Check
+		check, use, verified = checkTLS(ctx, t, open, timeout, env)
+		r.Checks = append(r.Checks, check)
+	}
+	if slices.Contains(later, "http") {
+		r.Checks = append(r.Checks, checkHTTP(ctx, t, use, verified, timeout, env))
+	}
+}
+
+func skip(r *Result, names []string, why string) {
+	for _, n := range names {
+		r.Checks = append(r.Checks, Check{Name: n, Status: Skip, Evidence: why, Details: []Detail{}})
+	}
+}
+
+// each tests every address at the same time and keeps their order.
+func each(addrs []netip.Addr, test func(netip.Addr) Detail) []Detail {
+	out := make([]Detail, len(addrs))
+	var wg sync.WaitGroup
+	for i, a := range addrs {
+		wg.Go(func() { out[i] = test(a) })
+	}
+	wg.Wait()
+	return out
+}
+
+// summarise turns the outcome per address into one check: fail if all failed, warn if some did.
+// The evidence is that of the first address with the best outcome.
+func summarise(name string, addrs []netip.Addr, details []Detail) Check {
+	c := Check{Name: name, Details: details}
+	count := map[Status]int{}
+	for _, d := range details {
+		count[d.Status]++
+	}
+	switch {
+	case count[Fail] == len(details):
+		c.Status = Fail
+	case count[Fail] > 0 || count[Warn] > 0:
+		c.Status = Warn
+	default:
+		c.Status = OK
+	}
+	for _, best := range []Status{OK, Warn, Fail} {
+		for _, d := range details {
+			if d.Status != best {
+				continue
+			}
+			c.Evidence = d.Evidence
+			if len(details) > 1 && name != "route" {
+				c.Evidence = d.Address + " " + d.Evidence
+				if failed := count[Fail]; failed > 0 && failed < len(details) {
+					c.Evidence = fmt.Sprintf("%d of %d addresses failed; %s", failed, len(details), c.Evidence)
+				}
+			}
+			return c
+		}
+	}
+	return c
+}
+
+func proxyNotes(env Env) []string {
+	var set []string
+	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
+		if env.Getenv != nil && env.Getenv(k) != "" {
+			set = append(set, k)
+		}
+	}
+	if len(set) == 0 {
+		return []string{}
+	}
+	return []string{"these are set and not used, so the checks go direct: " + strings.Join(set, ", ")}
+}

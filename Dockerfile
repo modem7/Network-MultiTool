@@ -1,5 +1,15 @@
 # syntax=docker/dockerfile:1
 
+# "why", cross-compiled on the build machine for each platform.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
+ARG TARGETOS TARGETARCH TARGETVARIANT
+WORKDIR /src
+COPY go.mod ./
+COPY cmd cmd
+COPY internal internal
+RUN CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" GOARM="${TARGETVARIANT#v}" \
+    go build -trimpath -ldflags="-s -w" -o /out/why ./cmd/why
+
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS minimal
 
 ARG VERSION=dev
@@ -45,3 +55,5 @@ RUN apk add --no-cache \
         arp-scan avahi-tools chrony conntrack-tools dhcping fping httpie iftop ipset iptables ldns-tools \
         lsof mdns-scan mosquitto-clients ndisc6 nethogs ngrep nftables nmap-nping openldap-clients \
         step-cli strace websocat wireguard-tools-wg
+
+COPY --from=build /out/why /usr/bin/why

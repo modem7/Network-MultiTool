@@ -206,6 +206,47 @@ check_certs() {
   fi
 }
 
+# "why" prints only its own output, needs nothing from the web server's settings and no capabilities.
+check_why() {
+  _out=$(run --rm "$IMAGE" why --help 2>&1)
+  case $_out in
+    *"WBITT Network MultiTool"*) fail why-quiet "the start-up line was printed" ;;
+    "usage: why"*) pass why-quiet ;;
+    *) fail why-quiet "got: $_out" ;;
+  esac
+
+  if run --rm -e HTTP_PORT=abc "$IMAGE" why --help >/dev/null 2>&1; then
+    pass why-bad-port-env
+  else
+    fail why-bad-port-env "a bad HTTP_PORT stopped it"
+  fi
+
+  if run --rm --user 1000 --cap-drop ALL "$IMAGE" why localhost >/dev/null 2>&1; then
+    pass why-non-root
+  else
+    fail why-non-root "failed without root or capabilities"
+  fi
+
+  # The image's own certificate is self-signed: tls fails and http still answers.
+  start || { fail why-self "did not start"; return; }
+  _out=$(docker exec "$NAME" why --json https://localhost:443/)
+  _status=$?
+  if [ "$_status" = 1 ] && printf '%s' "$_out" | docker exec -i "$NAME" jq -e \
+    '(.checks | map({(.name): .status}) | add) | .tls == "fail" and .http == "ok"' >/dev/null; then
+    pass why-self
+  else
+    fail why-self "exit $_status: $_out"
+  fi
+}
+
+check_no_why() {
+  if run --rm --entrypoint sh "$IMAGE" -c '! command -v why' >/dev/null 2>&1; then
+    pass why-absent
+  else
+    fail why-absent "only the full image has why"
+  fi
+}
+
 # tools CHECK_NAME TOOL...
 tools() {
   _check=$1
@@ -238,6 +279,9 @@ fi
 if [ "$VARIANT" = full ]; then
   tools tools-full arp-scan avahi-browse chronyc conntrack dhcping fping http iftop ipset iptables ldapsearch \
     ldns-dane lsof mdns-scan mosquitto_pub mosquitto_sub ndisc6 nethogs nft ngrep nping rdisc6 step strace websocat wg
+  check_why
+else
+  check_no_why
 fi
 
 exit "$FAILED"
