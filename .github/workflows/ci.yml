@@ -32,6 +32,15 @@ jobs:
       - name: Release script test
         run: sh tests/release-test.sh
 
+      - name: README fits Docker Hub
+        run: |
+          size=$(wc -c < README.md)
+          echo "README.md is $size bytes (limit 25000)"
+          if [ "$size" -gt 25000 ]; then
+            echo "::error file=README.md::Docker Hub cuts the description off at 25000 bytes"
+            exit 1
+          fi
+
   go:
     runs-on: ubuntu-latest
     steps:
