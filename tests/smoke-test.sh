@@ -14,6 +14,7 @@ case $VARIANT in
   *) echo "unknown variant: $VARIANT" >&2; exit 2 ;;
 esac
 
+# shellcheck disable=SC2329 # run by the trap below
 cleanup() {
   docker rm -f "$NAME" >/dev/null 2>&1
   rm -rf "$TMP"
@@ -171,6 +172,14 @@ check_command_override() {
   fi
 }
 
+check_non_root() {
+  if run --rm --user 1000 "$IMAGE" echo ok 2>/dev/null | grep -qx ok; then
+    pass non-root
+  else
+    fail non-root "a command does not run as a non-root user"
+  fi
+}
+
 check_entrypoint_paths() {
   if run --rm --entrypoint sh "$IMAGE" -c 'test -x /docker/entrypoint.sh && test -x /docker-entrypoint.sh' >/dev/null 2>&1; then
     pass entrypoint-paths
@@ -208,6 +217,7 @@ check_invalid_ports
 check_mounts
 check_no_network
 check_command_override
+check_non_root
 check_entrypoint_paths
 check_certs
 tools tools-minimal bash dig nslookup telnet curl ip ping jq mtr netstat nginx ssh openssl rsync tcpdump tcptraceroute wget ps

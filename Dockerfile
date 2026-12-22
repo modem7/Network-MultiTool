@@ -1,85 +1,40 @@
-# syntax = docker/dockerfile:latest
+# syntax=docker/dockerfile:1
 
-FROM alpine:3.17
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS minimal
 
-MAINTAINER Kamran Azeem & Henrik Høegh (kamranazeem@gmail.com, henrikrhoegh@gmail.com)
+ARG VERSION=dev
+ARG REVISION=unknown
+
+LABEL org.opencontainers.image.title="network-multitool" \
+      org.opencontainers.image.description="Network troubleshooting tools in one image" \
+      org.opencontainers.image.source="https://github.com/modem7/Network-MultiTool" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+
+# The certificate is a public test fixture: never trust it for anything real.
+RUN apk upgrade --no-cache \
+    && apk add --no-cache \
+        bash bind-tools busybox-extras curl iproute2 iputils jq mtr net-tools nginx \
+        openssh-client openssl perl-net-telnet procps rsync tcpdump tcptraceroute wget \
+    && mkdir -p /certs /docker \
+    && chmod 700 /certs \
+    && openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+        -keyout /certs/server.key -out /certs/server.crt -subj '/CN=localhost'
+
+COPY nginx.conf /etc/nginx/nginx.conf
+COPY index.html /usr/share/nginx/html/index.html
+COPY --chmod=755 entrypoint.sh /docker/entrypoint.sh
+# The old alpine-extra image used this path.
+RUN ln -s /docker/entrypoint.sh /docker-entrypoint.sh
 
 EXPOSE 80 443 1180 11443
 
-# Install some tools in the container and generate self-signed SSL certificates.
-# Packages are listed in alphabetical order, for ease of readability and ease of maintenance.
-RUN     apk update \
-    &&  apk add bash bind-tools busybox-extras curl \
-                iproute2 iputils jq mtr \
-                net-tools nginx openssl \
-                perl-net-telnet procps tcpdump tcptraceroute wget \
-    &&  mkdir /certs /docker \
-    &&  chmod 700 /certs \
-    &&  openssl req \
-        -x509 -newkey rsa:2048 -nodes -days 3650 \
-        -keyout /certs/server.key -out /certs/server.crt -subj '/CN=localhost'
-
-
-# Copy a simple index.html to eliminate text (index.html) noise which comes with default nginx image.
-# (I created an issue for this purpose here: https://github.com/nginxinc/docker-nginx/issues/234)
-
-COPY index.html /usr/share/nginx/html/
-
-
-# Copy a custom/simple nginx.conf which contains directives
-#   to redirected access_log and error_log to stdout and stderr.
-# Note: Don't use '/etc/nginx/conf.d/' directory for nginx virtual hosts anymore.
-#   This 'include' will be moved to the root context in Alpine 3.14.
-
-COPY nginx.conf /etc/nginx/nginx.conf
-
-COPY entrypoint.sh /docker/entrypoint.sh
-
-
-# Start nginx in foreground:
+ENTRYPOINT ["/docker/entrypoint.sh"]
 CMD ["/usr/sbin/nginx", "-g", "daemon off;"]
 
+FROM minimal AS extra
 
-
-# Note: If you have not included the "bash" package, then it is "mandatory" to add "/bin/sh"
-#         in the ENTNRYPOINT instruction. 
-#       Otherwise you will get strange errors when you try to run the container. 
-#       Such as:
-#       standard_init_linux.go:219: exec user process caused: no such file or directory
-
-# Run the startup script as ENTRYPOINT, which does few things and then starts nginx.
-ENTRYPOINT ["/bin/sh", "/docker/entrypoint.sh"]
-
-
-
-
-
-###################################################################################################
-
-# Build and Push (to dockerhub) instructions:
-# -------------------------------------------
-# docker build -t local/network-multitool .
-# docker tag local/network-multitool praqma/network-multitool
-# docker login
-# docker push praqma/network-multitool
-
-
-# Pull (from dockerhub):
-# ----------------------
-# docker pull praqma/network-multitool
-
-
-# Usage - on Docker:
-# ------------------
-# docker run --rm -it praqma/network-multitool /bin/bash 
-# OR
-# docker run -d  praqma/network-multitool
-# OR
-# docker run -p 80:80 -p 443:443 -d  praqma/network-multitool
-# OR
-# docker run -e HTTP_PORT=1180 -e HTTPS_PORT=11443 -p 1180:1180 -p 11443:11443 -d  praqma/network-multitool
-
-
-# Usage - on Kubernetes:
-# ---------------------
-# kubectl run multitool --image=praqma/network-multitool
+RUN apk add --no-cache \
+        apache2-utils ethtool git iperf3 lftp mysql-client netcat-openbsd net-snmp-tools \
+        nmap nmap-scripts postgresql-client samba-client socat tshark
