@@ -9,6 +9,7 @@ A container image of network troubleshooting tools with a small nginx test serve
 | `Dockerfile` | Three targets: `minimal`, `extra` on top of it, and `full` on top of `extra` |
 | `cmd/why/`, `internal/why/` | The `why` command, in `full`. `internal/why/` uses the standard library only |
 | `internal/mcpserver/` | `why mcp`, on the official Go MCP SDK |
+| `README.md`, `docs/*.md` | The README is also the Docker Hub page, so it stays short and links to `docs/` with full GitHub URLs |
 | `entrypoint.sh` | POSIX sh: checks the ports, writes the page, sets the ports, runs the command |
 | `nginx.conf` | The two `listen` lines end in markers the entrypoint rewrites |
 | `tests/smoke-test.sh` | Behaviour every built image must have |
@@ -45,6 +46,9 @@ Once, before the first release:
    with read, write and delete scope, which updating the description needs) and, if wanted, `SLACK_WEBHOOK`.
 3. Run the Release workflow by hand on `master` (Actions, Release, "Run workflow"). It keeps the 2022
    images as `1.0.0` and `1.0.0-extra`.
+
+Before each release, add its tags to the table in `README.md`. After it, move the version in
+`docs/releases.md`.
 
 Each release: push a tag `vX.Y.Z` on a `master` commit. After the first one, make the GHCR package
 public.
