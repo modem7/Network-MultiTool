@@ -12,7 +12,7 @@ A container image of network troubleshooting tools with a small nginx test serve
 | `tests/smoke-test.sh` | Behaviour every built image must have |
 | `tests/release-test.sh` | `scripts/release.sh` against fake registry tools |
 | `.github/workflows/ci.yml` | Lint, test and scan. Publishes nothing |
-| `.woodpecker/` | Publishing, on a `v*` tag only |
+| `.github/workflows/release.yml` | Publishing, on a `v*` tag only; by hand it keeps the 2022 images |
 
 ## Checks
 
@@ -35,16 +35,21 @@ git ls-files -z '*.sh' | xargs -0 shellcheck
 
 Once, before the first release:
 
-1. Activate the repository in Woodpecker and trust it for privileged steps (the buildx plugin needs it).
-2. Add these secrets: `docker_username`, `docker_password` (must be able to edit the repository
-   description), `ghcr_token` (`write:packages`), `github_token`, `cosign_key`, `cosign_password`,
-   `slack_hook`. Allow them on `tag` events, and the two Docker ones on `manual`. Do not limit them
-   to plugin images.
-3. Run `cosign generate-key-pair`, store the private key and password as the secrets above, and commit
-   `cosign.pub`.
-4. Run a manual pipeline on `master` with the variable `RETAG=true`. It keeps the 2022 images.
+1. In the repository settings, create an environment named `release`. Under "Deployment branches and
+   tags", allow the `master` branch and `v*` tags.
+2. Add these secrets to that environment: `DOCKER_USERNAME`, `DOCKER_PASSWORD` (a Docker Hub access token
+   with read, write and delete scope, which updating the description needs) and, if wanted, `SLACK_WEBHOOK`.
+3. Run the Release workflow by hand on `master` (Actions, Release, "Run workflow"). It keeps the 2022
+   images as `1.0.0` and `1.0.0-extra`.
 
-Each release: push a tag `vX.Y.Z` on a `master` commit. After the first one, make the GHCR package public.
+Each release: push a tag `vX.Y.Z` on a `master` commit. After the first one, make the GHCR package
+public.
 
-If a release fails after pushing its images, delete the `X.Y.Z` and `X.Y.Z-extra` tags by hand or
-release the next version. A tag that already exists is never built again.
+Signing is keyless, so there is no signing key to create or store. The signer is the Release workflow
+at the version's tag; `scripts/release.sh` verifies that before it moves any other tag.
+
+Push one release tag at a time and let it finish: a third waiting run cancels the second.
+
+If a release fails after pushing its images, delete the `X.Y.Z` and `X.Y.Z-extra` tags by hand and
+run it again, or release the next version. A tag that already exists is never built again. A failed
+description update does not fail the release.

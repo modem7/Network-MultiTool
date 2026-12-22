@@ -40,7 +40,6 @@ reset() {
   rm -rf "$FAKE"
   mkdir -p "$FAKE/tags" "$FAKE/config"
   : >"$FAKE/log"
-  echo key >"$FAKE/cosign.pub"
 }
 
 # kept: the 2022 images have been copied to their 1.0.0 tags.
@@ -68,7 +67,7 @@ published() {
 }
 
 release() {
-  PATH="$ROOT/bin:$PATH" FAKE="$FAKE" VERSION="$2" REVISION=abc PUBLIC_KEY="$ROOT/registry/cosign.pub" sh "$SCRIPT" "$1" >"$ROOT/out" 2>&1
+  PATH="$ROOT/bin:$PATH" FAKE="$FAKE" VERSION="$2" REVISION=abc sh "$SCRIPT" "$1" >"$ROOT/out" 2>&1
 }
 
 logged() {
@@ -99,14 +98,8 @@ release check 2.0.0
 report $? "check accepts a first release"
 
 reset
-! release check 2.0.0 && grep -q "retag" "$ROOT/out"
+! release check 2.0.0 && grep -q "by hand" "$ROOT/out"
 report $? "check stops before building until the 2022 images are kept"
-
-reset
-kept
-rm "$FAKE/cosign.pub"
-! release check 2.0.0 && grep -q "cosign.pub" "$ROOT/out"
-report $? "check stops before building without the public key"
 
 reset
 kept
@@ -169,17 +162,21 @@ published "$HUB" 2.10.0 abc 2026-01-01
 release promote 2.9.0 && moved "$HUB" 2.9.0 2.9 && [ "$(grep -c '^tag ' "$FAKE/log")" -eq 4 ]
 report $? "promote compares versions as numbers"
 
+IDENTITY=https://github.com/modem7/Network-MultiTool/.github/workflows/release.yml@refs/tags/v2.0.0
+ISSUER=https://token.actions.githubusercontent.com
+
 reset
 release sign 2.0.0 \
-  && [ "$(grep -c '^cosign sign --key env://COSIGN_PRIVATE_KEY --yes --recursive' "$FAKE/log")" -eq 4 ] \
-  && [ "$(grep -c '^cosign verify --key ' "$FAKE/log")" -eq 4 ] \
-  && [ "$(grep -c '^cosign attest ' "$FAKE/log")" -eq 12 ] && [ "$(grep -c '^syft ' "$FAKE/log")" -eq 12 ]
-report $? "sign signs and verifies four images and attests an SBOM for each platform"
+  && [ "$(grep -c '^cosign sign --yes --recursive ' "$FAKE/log")" -eq 4 ] \
+  && [ "$(grep -c "^cosign verify --certificate-identity $IDENTITY --certificate-oidc-issuer $ISSUER " "$FAKE/log")" -eq 4 ] \
+  && [ "$(grep -c '^cosign attest --yes --type spdxjson ' "$FAKE/log")" -eq 12 ] \
+  && [ "$(grep -c '^syft ' "$FAKE/log")" -eq 12 ] && ! logged "--key"
+report $? "sign signs keyless, verifies the signer and attests an SBOM for each platform"
 
 reset
 : >"$FAKE/cosign-fails-verify"
 ! release sign 2.0.0
-report $? "sign fails when the signature does not match the public key"
+report $? "sign fails when the signature does not verify"
 
 reset
 published "$HUB" latest none 2022-11-21

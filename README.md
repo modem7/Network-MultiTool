@@ -84,15 +84,15 @@ The certificate and key in `/certs` are a public test fixture. Never trust them 
 
 ## Checking a release
 
-Each release is signed with [cosign](https://docs.sigstore.dev/) (verify with cosign 3 or later) and
-carries an SBOM:
+Each release is signed keyless with [cosign](https://docs.sigstore.dev/) (verify with cosign 3 or
+later) and carries an SBOM. This checks that the image was built by this repository's release workflow:
 
 ```bash
-cosign verify --key cosign.pub modem7/network-multitool:2.0.0
+cosign verify \
+  --certificate-identity https://github.com/modem7/Network-MultiTool/.github/workflows/release.yml@refs/tags/v2.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  modem7/network-multitool:2.0.0
 ```
-
-The public key is `cosign.pub`, at the root of the
-[GitHub repository](https://github.com/modem7/Network-MultiTool).
 
 ## Upgrading from the 2022 image
 

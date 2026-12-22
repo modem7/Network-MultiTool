@@ -1,12 +1,13 @@
 #!/bin/sh
-# Release steps run by Woodpecker. Needs crane and jq; sign also needs cosign and syft.
+# Release steps run by .github/workflows/release.yml. Needs crane and jq; sign also needs cosign and syft.
 #
 #   release.sh check      stop before building if the version is bad or already taken
 #   release.sh sign       sign both images and attest an SBOM for each platform
 #   release.sh promote    point the moving tags (latest, 2, ...) at this version
 #   release.sh keep-2022  keep the 2022 images as 1.0.0 and 1.0.0-extra
 #
-# Env: VERSION (the tag without "v"), COSIGN_PRIVATE_KEY.
+# Env: VERSION (the tag without "v"). Signing is keyless: it needs the
+# workflow's id-token.
 #
 # A version tag is built once. After a failed release, delete its X.Y.Z and
 # X.Y.Z-extra tags by hand or release the next version.
@@ -16,7 +17,9 @@ HUB=modem7/network-multitool
 GHCR=ghcr.io/modem7/network-multitool
 PLATFORMS="linux/amd64 linux/arm64 linux/arm/v7"
 VERSION=${VERSION:-}
-PUBLIC_KEY=${PUBLIC_KEY:-$(dirname "$0")/../cosign.pub}
+# Only this workflow, run for this version's tag, is a valid signer.
+SIGNER=https://github.com/modem7/Network-MultiTool/.github/workflows/release.yml
+ISSUER=https://token.actions.githubusercontent.com
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -54,13 +57,12 @@ valid_version() {
 # The moving tags leave the 2022 images, so both must be kept first.
 require_kept() {
   for _kept in 1.0.0 1.0.0-extra; do
-    has_tag "$HUB" "$_kept" || die "$HUB:$_kept is missing: run the retag pipeline first"
+    has_tag "$HUB" "$_kept" || die "$HUB:$_kept is missing: run the Release workflow by hand first"
   done
 }
 
 check() {
   valid_version
-  [ -s "$PUBLIC_KEY" ] || die "cosign.pub is missing: commit the public key first"
   require_kept
   for repo in "$HUB" "$GHCR"; do
     for tag in "$VERSION" "$VERSION-extra"; do
@@ -76,13 +78,14 @@ sign() {
   for repo in "$HUB" "$GHCR"; do
     for tag in "$VERSION" "$VERSION-extra"; do
       digest=$(crane digest "$repo:$tag")
-      cosign sign --key env://COSIGN_PRIVATE_KEY --yes --recursive "$repo@$digest"
-      # A key that does not match cosign.pub must stop the release here.
-      cosign verify --key "$PUBLIC_KEY" "$repo@$digest" >/dev/null
+      cosign sign --yes --recursive "$repo@$digest"
+      # Nothing is promoted unless the signature verifies as published.
+      cosign verify --certificate-identity "$SIGNER@refs/tags/v$VERSION" \
+        --certificate-oidc-issuer "$ISSUER" "$repo@$digest" >/dev/null
       for platform in $PLATFORMS; do
         digest=$(crane digest --platform="$platform" "$repo:$tag")
         syft "registry:$repo@$digest" -o spdx-json >"$WORK/sbom.json"
-        cosign attest --key env://COSIGN_PRIVATE_KEY --yes --type spdxjson \
+        cosign attest --yes --type spdxjson \
           --predicate "$WORK/sbom.json" "$repo@$digest"
       done
     done
