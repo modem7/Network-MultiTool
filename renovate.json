@@ -1,9 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:base", ":rebaseStalePrs"],
-  "assignees": ["modem7"],
-  "labels": ["dependencies"],
-  "includeForks": "true",
-  "timezone": ["Europe/London"],
-  "baseBranches": ["master", "openshift", "openshift-extra", "fedora-es-db-tools", "fedora", "alpine-extra"]
+  "extends": [
+    "github>modem7/renovate-config",
+    "github>modem7/renovate-config:automergePatch"
+  ]
 }

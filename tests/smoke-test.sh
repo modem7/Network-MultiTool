@@ -220,7 +220,7 @@ check_command_override
 check_non_root
 check_entrypoint_paths
 check_certs
-tools tools-minimal bash dig nslookup telnet curl ip ping jq mtr netstat nginx ssh openssl rsync tcpdump tcptraceroute wget ps
+tools tools-minimal arping bash curl dig ifconfig ip jq mtr netstat nginx nslookup openssl ping ps route rsync scp ss ssh tcpdump tcptraceroute telnet tracepath traceroute wget
 if [ "$VARIANT" = extra ]; then
   tools tools-extra ab ethtool git iperf3 lftp mysql nc snmpget nmap psql smbclient socat tshark
 fi
