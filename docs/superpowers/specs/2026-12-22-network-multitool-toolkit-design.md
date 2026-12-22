@@ -141,7 +141,7 @@ Each step is a release on its own and leaves a working image.
 1. `full` image with the added tools (`2.1.0`).
 2. `why` in `full` (`2.2.0`).
 3. `why mcp` (`2.3.0`).
-4. A TUI, designed separately once `why` has been used.
+4. A TUI, designed separately once `why` has been used. Its release adds a screenshot to the README.
 
 ## Build, test and release
 

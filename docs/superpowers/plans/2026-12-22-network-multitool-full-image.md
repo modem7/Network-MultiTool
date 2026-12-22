@@ -88,8 +88,14 @@ Expected: build succeeds; no name is missing.
 - Modify: `README.md`, `AGENTS.md`
 
 - [ ] **Step 1: README:** add the `full` row to "Images"; a "What is inside" column for `full`; a short section on capabilities (ordinary container, `NET_RAW`, `NET_ADMIN`, `--network host`) naming the tools in each, including that `fping` and `mtr` do not start without `NET_RAW`; say `full` is larger (about 140 MB more unpacked) and that `latest` does not include it.
-- [ ] **Step 2: AGENTS.md:** three targets; add `full` to the commands; the failed-release note covers `X.Y.Z-full`.
-- [ ] **Step 3: Commit** `docs: describe the full image`.
+- [ ] **Step 2: README presentation** (owner's request):
+  - Badges under the title: CI and Release workflow status, latest version, Docker pulls, image size, licence.
+  - A diagram of the three variants (`minimal` -> `extra` -> `full`) and what each adds, as a committed SVG in `docs/images/`. Not Mermaid: the README is also the Docker Hub description, which does not render it.
+  - A short note that the 2026 rework was AI-assisted (Claude Code) and that nothing is released without the maintainer's approval.
+  - Image and file links are absolute GitHub URLs, so they also work on Docker Hub.
+  - Check every badge and image URL answers 200 after the merge.
+- [ ] **Step 3: AGENTS.md:** three targets; add `full` to the commands; the failed-release note covers `X.Y.Z-full`.
+- [ ] **Step 4: Commit** `docs: describe the full image`.
 
 ### Task 4: Pull request
 
