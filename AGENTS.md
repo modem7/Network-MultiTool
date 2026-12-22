@@ -37,8 +37,8 @@ Once, before the first release:
 
 1. In the repository settings, create an environment named `release`. Under "Deployment branches and
    tags", allow the `master` branch and `v*` tags.
-2. Add these secrets to that environment: `DOCKER_USERNAME`, `DOCKER_PASSWORD` (an access token that
-   can also edit the repository description) and, if wanted, `SLACK_WEBHOOK`.
+2. Add these secrets to that environment: `DOCKER_USERNAME`, `DOCKER_PASSWORD` (a Docker Hub access token
+   with read, write and delete scope, which updating the description needs) and, if wanted, `SLACK_WEBHOOK`.
 3. Run the Release workflow by hand on `master` (Actions, Release, "Run workflow"). It keeps the 2022
    images as `1.0.0` and `1.0.0-extra`.
 
@@ -48,5 +48,8 @@ public.
 Signing is keyless, so there is no signing key to create or store. The signer is the Release workflow
 at the version's tag; `scripts/release.sh` verifies that before it moves any other tag.
 
-If a release fails after pushing its images, delete the `X.Y.Z` and `X.Y.Z-extra` tags by hand or
-release the next version. A tag that already exists is never built again.
+Push one release tag at a time and let it finish: a third waiting run cancels the second.
+
+If a release fails after pushing its images, delete the `X.Y.Z` and `X.Y.Z-extra` tags by hand and
+run it again, or release the next version. A tag that already exists is never built again. A failed
+description update does not fail the release.
