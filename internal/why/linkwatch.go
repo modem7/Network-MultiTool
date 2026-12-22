@@ -133,6 +133,10 @@ func (l *Link) refresh() {
 	l.set = l.env.settings(context.Background(), l.name, l.timeout)
 }
 
+// Started is when the watch began, and Watched how long it has run.
+func (l *Link) Started() time.Time     { return l.start }
+func (l *Link) Watched() time.Duration { return l.last.Sub(l.start) }
+
 // Summary is what was seen over the whole watch.
 func (l *Link) Summary() []string {
 	first := plural(l.drops, "drop") + " in " + l.last.Sub(l.start).Round(time.Second).String() + " watched"

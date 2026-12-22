@@ -269,12 +269,14 @@ func (e LinkEnv) settings(ctx context.Context, name string, timeout time.Duratio
 	}
 	out, err := ethtool("--show-eee")
 	switch {
-	case err != nil && strings.Contains(err.Error(), "not supported"):
+	case err != nil && strings.Contains(strings.ToLower(err.Error()), "not supported"):
 		s.eee = "EEE not supported"
 	case err != nil:
 		s.eee = "EEE not read: " + readError(err)
 	default:
-		switch status := field(out, "EEE status"); status {
+		switch field(out, "EEE status") {
+		case "not supported":
+			s.eee = "EEE not supported"
 		case "enabled - active":
 			s.eee, s.eeeActive = "EEE on and active", true
 		case "enabled - inactive":

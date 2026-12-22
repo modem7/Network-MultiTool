@@ -45,3 +45,45 @@ Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-
 - It sees only what the container sees: not switches, access points or the far end's rules.
 
 A bare `why mcp` starts the [agent server](agents.md); to test a host of that name, use `why mcp:443`.
+
+## why link
+
+`why link [INTERFACE]` helps explain a flapping interface: a switch or firewall logs a port going down and up, and
+you want to know what this end saw. It needs a Linux host and the host's network, and no capabilities.
+
+```bash
+docker run --rm -it --network host modem7/network-multitool:full why link
+```
+
+**It cannot see a Windows or macOS adapter.** In Docker Desktop, host networking is the network of its Linux virtual
+machine, not your computer's. The same is true of WSL.
+
+```
+ok    link     eth0, r8169, MAC 02:00:00:00:00:01, MTU 1500
+ok    state    up, 1000 Mb/s full duplex, autonegotiation on, pause off
+ok    changes  1 drop since the adapter was set up
+ok    errors   none
+warn  power    EEE on and active; runtime power management on; PCIe L1 off
+Verdict: No drop seen, but power: EEE on and active; runtime power management on; PCIe L1 off.
+watching eth0 (times are UTC+00:00), Ctrl-C to stop
+22:41:07  down
+22:41:09  up, 100 Mb/s full duplex (was 1000); rx_crc_errors +12
+```
+
+It reports the interface, then watches it until Ctrl-C and ends with a summary and a second verdict.
+
+`why link [--for DURATION] [--json] [--redact] [--timeout DURATION] [INTERFACE]`
+
+- With no `INTERFACE` it takes the one the default route uses. Under a bridge, bond or VLAN it watches the
+  adapter beneath, or asks you to name one if there are several.
+- `--for 10m` stops after ten minutes; `--for 0` reports once and does not watch.
+- It reads the interface once a second. The kernel's own count catches a drop shorter than that; times are
+  within a second. Times are in the container's zone, UTC unless you set `TZ`.
+- A drop is the link going down or the adapter disappearing. The count "since the adapter was set up" also includes
+  ordinary ones such as sleep or an unplugged cable, so only drops seen while watching count as a failure.
+- A `warn` on `power` is a setting to try turning off, not a proven cause. It does not change any setting, read the
+  kernel log, or report Wi-Fi signal or power saving.
+- `--json` prints one object, when it stops. `--redact` swaps interface names and MAC addresses for `dev-1` and `mac-1`.
+- Exit code: `0` no failure, `1` it was down at the start or dropped while watched, `2` wrong usage.
+
+A bare `why link` is this command; to test a host of that name, use `why link:443`.

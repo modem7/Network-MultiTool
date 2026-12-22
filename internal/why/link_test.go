@@ -247,13 +247,23 @@ func TestLinkNoEthtool(t *testing.T) {
 }
 
 func TestLinkEEEUnsupported(t *testing.T) {
-	f := newSys(t)
-	f.nic("eth0")
-	f.ethtool("eth0")
-	delete(f.cmds, "ethtool --show-eee eth0")
-	f.wrong["ethtool --show-eee eth0"] = "netlink error: Operation not supported"
-	wantCheck(t, f.open("eth0", false).Report(), "power", OK,
-		"EEE not supported; runtime power management on; PCIe L1 off")
+	// What ethtool says depends on the driver and on the C library.
+	for _, answer := range []struct{ out, fail string }{
+		{fail: "netlink error: Operation not supported"},
+		{fail: "netlink error: Not supported"},
+		{out: "EEE settings for eth0:\n\tEEE status: not supported\n"},
+	} {
+		f := newSys(t)
+		f.nic("eth0")
+		f.ethtool("eth0")
+		delete(f.cmds, "ethtool --show-eee eth0")
+		if answer.out != "" {
+			f.cmds["ethtool --show-eee eth0"] = answer.out
+		}
+		f.wrong["ethtool --show-eee eth0"] = answer.fail
+		wantCheck(t, f.open("eth0", false).Report(), "power", OK,
+			"EEE not supported; runtime power management on; PCIe L1 off")
+	}
 }
 
 func TestLinkVirtual(t *testing.T) {

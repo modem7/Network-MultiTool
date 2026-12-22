@@ -88,6 +88,13 @@ ok    http   200 in 2629 ms (certificate not verified)
 Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-04-12.
 ```
 
+On a Linux host, `why link` reports an interface and then watches it for drops, speed changes and errors. It
+cannot see a Windows or macOS adapter: in Docker Desktop, host networking is the Linux virtual machine's.
+
+```bash
+docker run --rm -it --network host modem7/network-multitool:full why link
+```
+
 [How to use `why`](https://github.com/modem7/Network-MultiTool/blob/master/docs/why.md). From 2.3.0, `why mcp` offers the same checks to AI agents, which can
 test nothing until you list it: see [agent access](https://github.com/modem7/Network-MultiTool/blob/master/docs/agents.md).
 
