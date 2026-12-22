@@ -21,6 +21,7 @@ var version = "dev" // set by the build
 
 const usage = `usage: why [--json] [--redact] [--timeout DURATION] TARGET
        why mcp    serve these checks to an AI agent on stdin and stdout; WHY_ALLOW lists what it may test
+       why tui [TARGET...]  test several targets side by side; why tui --help for more
 
 TARGET is a URL (http, https or tls), host:port or a bare host.
   --json              print one JSON object
@@ -37,6 +38,9 @@ func main() {
 func run(args []string, stdout, stderr io.Writer, env why.Env) int {
 	if len(args) > 0 && args[0] == "mcp" {
 		return serve(args[1:], stderr, env)
+	}
+	if len(args) > 0 && args[0] == "tui" {
+		return runTUI(args[1:], os.Stdin, os.Stdout, stderr, env)
 	}
 	fs := flag.NewFlagSet("why", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
