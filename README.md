@@ -68,7 +68,8 @@ All are published to Docker Hub (`modem7/network-multitool`) and the GitHub Cont
 | Firewall and NAT | | | `nft`, `iptables`, `conntrack`, `ipset` |
 | Local network services | | | `dhcping`, `mdns-scan`, `avahi-browse`, `chronyc` |
 
-`apk add` works inside the container for anything else.
+`apk add` works inside the container for anything else. Some tools need extra capabilities: see
+[permissions](https://github.com/modem7/Network-MultiTool/blob/master/docs/server.md#permissions).
 
 ## why
 

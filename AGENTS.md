@@ -47,6 +47,9 @@ Once, before the first release:
 3. Run the Release workflow by hand on `master` (Actions, Release, "Run workflow"). It keeps the 2022
    images as `1.0.0` and `1.0.0-extra`.
 
+Before each release, add its tags to the table in `README.md`. After it, move the version in
+`docs/releases.md`.
+
 Each release: push a tag `vX.Y.Z` on a `master` commit. After the first one, make the GHCR package
 public.
 
