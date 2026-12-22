@@ -5,6 +5,9 @@ set -u
 
 WEB_ROOT=/usr/share/nginx/html
 NGINX_CONF=/etc/nginx/nginx.conf
+# Kubernetes sets these to tcp://... for a Service named "http" or "https".
+case ${HTTP_PORT:-} in tcp://*) HTTP_PORT="" ;; esac
+case ${HTTPS_PORT:-} in tcp://*) HTTPS_PORT="" ;; esac
 http=${HTTP_PORT:-80}
 https=${HTTPS_PORT:-443}
 

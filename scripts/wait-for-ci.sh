@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Block until the GitHub Actions run for a commit has finished, and succeed only
-# if every check passed. Used by .woodpecker.yml so an image is never published
+# if every check passed. Used by .woodpecker/release.yml so an image is never published
 # from a commit whose CI is failing or has not run.
 #
 #   wait-for-ci.sh <owner/repo> <commit-sha>

@@ -30,7 +30,7 @@ case $cmd in
 esac
 EOF
 # shellcheck disable=SC2016
-printf '#!/bin/sh\necho "cosign $*" >>"$FAKE/log"\n' >"$ROOT/bin/cosign"
+printf '#!/bin/sh\necho "cosign $*" >>"$FAKE/log"\n[ ! -f "$FAKE/cosign-fails-$1" ]\n' >"$ROOT/bin/cosign"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\necho "syft $*" >>"$FAKE/log"\necho "{}"\n' >"$ROOT/bin/syft"
 chmod +x "$ROOT/bin/crane" "$ROOT/bin/cosign" "$ROOT/bin/syft"
@@ -40,6 +40,23 @@ reset() {
   rm -rf "$FAKE"
   mkdir -p "$FAKE/tags" "$FAKE/config"
   : >"$FAKE/log"
+  echo key >"$FAKE/cosign.pub"
+}
+
+# kept: the 2022 images have been copied to their 1.0.0 tags.
+kept() {
+  published "$HUB" 1.0.0 none 2022-11-21
+  published "$HUB" 1.0.0-extra none 2022-11-21
+}
+
+# digest IMAGE: what the fake registry answers for it.
+digest() {
+  echo "sha256:$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
+}
+
+# moved REPO SOURCE_TAG NEW_TAG: NEW_TAG was pointed at SOURCE_TAG's image.
+moved() {
+  grep -qxF "tag $1@$(digest "$1:$2") $3" "$FAKE/log"
 }
 
 # published REPO TAG REVISION CREATED
@@ -51,7 +68,7 @@ published() {
 }
 
 release() {
-  PATH="$ROOT/bin:$PATH" FAKE="$FAKE" VERSION="$2" REVISION=abc sh "$SCRIPT" "$1" >"$ROOT/out" 2>&1
+  PATH="$ROOT/bin:$PATH" FAKE="$FAKE" VERSION="$2" REVISION=abc PUBLIC_KEY="$ROOT/registry/cosign.pub" sh "$SCRIPT" "$1" >"$ROOT/out" 2>&1
 }
 
 logged() {
@@ -77,61 +94,92 @@ reset
 report $? "check rejects a version that collides with a variant tag"
 
 reset
+kept
 release check 2.0.0
-report $? "check accepts a first release, even with no repository yet"
+report $? "check accepts a first release"
 
 reset
+! release check 2.0.0 && grep -q "retag" "$ROOT/out"
+report $? "check stops before building until the 2022 images are kept"
+
+reset
+kept
+rm "$FAKE/cosign.pub"
+! release check 2.0.0 && grep -q "cosign.pub" "$ROOT/out"
+report $? "check stops before building without the public key"
+
+reset
+kept
 published "$HUB" 2.0.0 other 2026-01-01
-! release check 2.0.0
+! release check 2.0.0 && grep -q "already exists" "$ROOT/out"
 report $? "check refuses to overwrite a release from another commit"
 
 reset
+kept
+published "$HUB" 2.0.0 abc 2026-01-01
+! release check 2.0.0 && grep -q "already exists" "$ROOT/out"
+report $? "check refuses to rebuild a release from the same commit"
+
+reset
+kept
 published "$GHCR" 2.0.0-extra other 2026-01-01
-! release check 2.0.0
+! release check 2.0.0 && grep -q "already exists" "$ROOT/out"
 report $? "check looks at both registries and both variants"
 
 reset
-published "$HUB" 2.0.0 abc 2026-01-01
-release check 2.0.0
-report $? "check allows a re-run of the same commit"
-
-reset
 : >"$FAKE/error"
-! release check 2.0.0
+! release check 2.0.0 && grep -q "cannot list" "$ROOT/out"
 report $? "check stops when the registry cannot be read"
 
 reset
+kept
 published "$HUB" 2.0.0 abc 2026-01-01
-published "$GHCR" 2.0.0 abc 2026-01-01
+release promote 2.0.0
+_ok=$?
+for repo in "$HUB" "$GHCR"; do
+  for tag in latest alpine-minimal minimal 2 2.0; do
+    moved "$repo" 2.0.0 "$tag" || _ok=1
+  done
+  for tag in alpine-extra extra 2-extra 2.0-extra; do
+    moved "$repo" 2.0.0-extra "$tag" || _ok=1
+  done
+done
+report "$_ok" "promote points every moving tag at the right image in both registries"
+
+reset
 published "$HUB" 1.0.0 none 2022-11-21
-release promote 2.0.0 \
-  && logged "tag $HUB@sha256:[0-9]* latest\$" && logged "tag $HUB@sha256:[0-9]* alpine-minimal\$" \
-  && logged "tag $HUB@sha256:[0-9]* minimal\$" && logged "tag $HUB@sha256:[0-9]* 2\$" \
-  && logged "tag $HUB@sha256:[0-9]* 2.0\$" && logged "tag $HUB@sha256:[0-9]* alpine-extra\$" \
-  && logged "tag $HUB@sha256:[0-9]* extra\$" && logged "tag $HUB@sha256:[0-9]* 2-extra\$" \
-  && logged "tag $HUB@sha256:[0-9]* 2.0-extra\$" && logged "tag $GHCR@sha256:[0-9]* latest\$"
-report $? "promote moves every moving tag in both registries"
-
-reset
-published "$HUB" 2.0.0 abc 2026-01-01
 ! release promote 2.0.0 && [ ! -s "$FAKE/log" ]
-report $? "promote refuses until the 2022 images are kept as 1.0.0"
+report $? "promote refuses until both 2022 images are kept"
 
 reset
+kept
 release promote 2.1.0-rc1 && [ ! -s "$FAKE/log" ]
 report $? "promote leaves moving tags alone for a pre-release"
 
 reset
-published "$HUB" 1.0.0 none 2022-11-21
-published "$HUB" 2.0.0 abc 2026-01-01
-release promote 1.9.9 && [ ! -s "$FAKE/log" ]
-report $? "promote leaves moving tags alone for an older version"
+kept
+published "$HUB" 2.1.0 abc 2026-01-01
+release promote 2.0.1 && moved "$HUB" 2.0.1 2.0 && moved "$GHCR" 2.0.1-extra 2.0-extra \
+  && [ "$(grep -c '^tag ' "$FAKE/log")" -eq 4 ]
+report $? "promote moves only the minor tags for a patch to an older minor"
+
+reset
+kept
+published "$HUB" 2.10.0 abc 2026-01-01
+release promote 2.9.0 && moved "$HUB" 2.9.0 2.9 && [ "$(grep -c '^tag ' "$FAKE/log")" -eq 4 ]
+report $? "promote compares versions as numbers"
 
 reset
 release sign 2.0.0 \
   && [ "$(grep -c '^cosign sign --key env://COSIGN_PRIVATE_KEY --yes --recursive' "$FAKE/log")" -eq 4 ] \
+  && [ "$(grep -c '^cosign verify --key ' "$FAKE/log")" -eq 4 ] \
   && [ "$(grep -c '^cosign attest ' "$FAKE/log")" -eq 12 ] && [ "$(grep -c '^syft ' "$FAKE/log")" -eq 12 ]
-report $? "sign signs four images and attests an SBOM for each platform"
+report $? "sign signs and verifies four images and attests an SBOM for each platform"
+
+reset
+: >"$FAKE/cosign-fails-verify"
+! release sign 2.0.0
+report $? "sign fails when the signature does not match the public key"
 
 reset
 published "$HUB" latest none 2022-11-21
@@ -144,5 +192,13 @@ published "$HUB" latest abc 2026-12-30
 published "$HUB" alpine-extra none 2022-11-21
 ! release keep-2022 x && [ ! -s "$FAKE/log" ]
 report $? "keep-2022 refuses once latest is no longer the 2022 image"
+
+reset
+published "$HUB" latest none 2022-11-21
+published "$HUB" alpine-extra none 2022-11-21
+published "$HUB" 1.0.0 none 2022-11-21
+release keep-2022 x && logged "copy $HUB:alpine-extra $HUB:1.0.0-extra\$" \
+  && [ "$(grep -c '^copy ' "$FAKE/log")" -eq 1 ]
+report $? "keep-2022 finishes a half-done run"
 
 exit "$FAILED"

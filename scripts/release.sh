@@ -6,14 +6,17 @@
 #   release.sh promote    point the moving tags (latest, 2, ...) at this version
 #   release.sh keep-2022  keep the 2022 images as 1.0.0 and 1.0.0-extra
 #
-# Env: VERSION (the tag without "v"), REVISION (the commit), COSIGN_PRIVATE_KEY.
+# Env: VERSION (the tag without "v"), COSIGN_PRIVATE_KEY.
+#
+# A version tag is built once. After a failed release, delete its X.Y.Z and
+# X.Y.Z-extra tags by hand or release the next version.
 set -eu
 
 HUB=modem7/network-multitool
 GHCR=ghcr.io/modem7/network-multitool
 PLATFORMS="linux/amd64 linux/arm64 linux/arm/v7"
 VERSION=${VERSION:-}
-REVISION=${REVISION:-}
+PUBLIC_KEY=${PUBLIC_KEY:-$(dirname "$0")/../cosign.pub}
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -37,10 +40,10 @@ has_tag() {
   printf '%s\n' "$_tags" | grep -qxF -- "$2"
 }
 
-# label_of IMAGE JQ_FILTER
-label_of() {
+# created_of IMAGE
+created_of() {
   _config=$(crane config "$1") || die "cannot read the config of $1"
-  printf '%s' "$_config" | jq -r "$2 // \"none\""
+  printf '%s' "$_config" | jq -r '.created // "none"'
 }
 
 valid_version() {
@@ -48,15 +51,22 @@ valid_version() {
     || die "'$VERSION' is not X.Y.Z or X.Y.Z-rc1"
 }
 
+# The moving tags leave the 2022 images, so both must be kept first.
+require_kept() {
+  for _kept in 1.0.0 1.0.0-extra; do
+    has_tag "$HUB" "$_kept" || die "$HUB:$_kept is missing: run the retag pipeline first"
+  done
+}
+
 check() {
   valid_version
-  [ -n "$REVISION" ] || die "REVISION is empty"
+  [ -s "$PUBLIC_KEY" ] || die "cosign.pub is missing: commit the public key first"
+  require_kept
   for repo in "$HUB" "$GHCR"; do
     for tag in "$VERSION" "$VERSION-extra"; do
-      has_tag "$repo" "$tag" || continue
-      revision=$(label_of "$repo:$tag" '.config.Labels["org.opencontainers.image.revision"]')
-      [ "$revision" = "$REVISION" ] \
-        || die "$repo:$tag already exists from commit $revision; choose a new version"
+      if has_tag "$repo" "$tag"; then
+        die "$repo:$tag already exists: delete it or choose a new version"
+      fi
     done
   done
 }
@@ -67,6 +77,8 @@ sign() {
     for tag in "$VERSION" "$VERSION-extra"; do
       digest=$(crane digest "$repo:$tag")
       cosign sign --key env://COSIGN_PRIVATE_KEY --yes --recursive "$repo@$digest"
+      # A key that does not match cosign.pub must stop the release here.
+      cosign verify --key "$PUBLIC_KEY" "$repo@$digest" >/dev/null
       for platform in $PLATFORMS; do
         digest=$(crane digest --platform="$platform" "$repo:$tag")
         syft "registry:$repo@$digest" -o spdx-json >"$WORK/sbom.json"
@@ -87,6 +99,12 @@ move() {
   done
 }
 
+# highest PREFIX: the highest release under PREFIX among $tags and $VERSION.
+highest() {
+  printf '%s\n%s\n' "$tags" "$VERSION" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
+    | awk -v p="$1" 'p == "" || index($0, p) == 1' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1
+}
+
 promote() {
   valid_version
   case $VERSION in
@@ -95,39 +113,47 @@ promote() {
       return 0
       ;;
   esac
+  require_kept
   tags=$(tags_of "$HUB") || exit 1
-  # latest is about to move: the 2022 image must already be kept.
-  printf '%s\n' "$tags" | grep -qxF 1.0.0 \
-    || die "$HUB:1.0.0 is missing: run the retag pipeline first"
-  highest=$(printf '%s\n%s\n' "$tags" "$VERSION" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
-    | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
-  if [ "$highest" != "$VERSION" ]; then
-    echo "$highest is newer than $VERSION: the moving tags stay where they are."
-    return 0
-  fi
   major=${VERSION%%.*}
   minor=${VERSION%.*}
+  newest=$(highest "")
+  newest_major=$(highest "$major.")
+  newest_minor=$(highest "$minor.")
   for repo in "$HUB" "$GHCR"; do
-    move "$repo" "$VERSION" latest alpine-minimal minimal "$major" "$minor"
-    move "$repo" "$VERSION-extra" alpine-extra extra "$major-extra" "$minor-extra"
+    if [ "$newest" = "$VERSION" ]; then
+      move "$repo" "$VERSION" latest alpine-minimal minimal
+      move "$repo" "$VERSION-extra" alpine-extra extra
+    fi
+    if [ "$newest_major" = "$VERSION" ]; then
+      move "$repo" "$VERSION" "$major"
+      move "$repo" "$VERSION-extra" "$major-extra"
+    fi
+    if [ "$newest_minor" = "$VERSION" ]; then
+      move "$repo" "$VERSION" "$minor"
+      move "$repo" "$VERSION-extra" "$minor-extra"
+    fi
   done
 }
 
+# Safe to run again: a copy that is already there is left alone.
 keep_2022() {
-  for tag in 1.0.0 1.0.0-extra; do
-    if has_tag "$HUB" "$tag"; then
-      die "$HUB:$tag already exists"
+  todo=""
+  for pair in latest:1.0.0 alpine-extra:1.0.0-extra; do
+    if has_tag "$HUB" "${pair#*:}"; then
+      echo "$HUB:${pair#*:} is already kept."
+      continue
     fi
-  done
-  for tag in latest alpine-extra; do
-    created=$(label_of "$HUB:$tag" .created)
+    created=$(created_of "$HUB:${pair%:*}")
     case $created in
       2022-*) ;;
-      *) die "$HUB:$tag was created $created, so it is not the 2022 image" ;;
+      *) die "$HUB:${pair%:*} was created $created, so it is not the 2022 image" ;;
     esac
+    todo="$todo $pair"
   done
-  crane copy "$HUB:latest" "$HUB:1.0.0"
-  crane copy "$HUB:alpine-extra" "$HUB:1.0.0-extra"
+  for pair in $todo; do
+    crane copy "$HUB:${pair%:*}" "$HUB:${pair#*:}"
+  done
 }
 
 case ${1:-} in

@@ -98,6 +98,16 @@ check_custom_ports() {
   fi
 }
 
+# Kubernetes sets HTTP_PORT=tcp://... in a namespace with a Service named "http".
+check_service_links() {
+  start -e HTTP_PORT=tcp://10.0.0.1:80 -e HTTPS_PORT=tcp://10.0.0.2:443 || { fail ports-service-link "did not start"; return; }
+  if serves http://localhost:80/ 80 443 && serves https://localhost:443/ 80 443; then
+    pass ports-service-link
+  else
+    fail ports-service-link "defaults not served"
+  fi
+}
+
 check_swapped_ports() {
   start -e HTTP_PORT=443 -e HTTPS_PORT=80 || { fail ports-swapped "did not start"; return; }
   if serves http://localhost:443/ 443 80 && serves https://localhost:80/ 443 80; then
@@ -140,18 +150,18 @@ check_mounts() {
   echo mine >"$TMP/single.html"
   chmod -R a+rwX "$TMP"
 
-  run --rm -v "$TMP/dir:/usr/share/nginx/html" "$IMAGE" true >/dev/null 2>&1
-  if [ "$(cat "$TMP/dir/index.html")" = mine ]; then
+  if run --rm -v "$TMP/dir:/usr/share/nginx/html" "$IMAGE" true >/dev/null 2>&1 \
+    && [ "$(cat "$TMP/dir/index.html")" = mine ]; then
     pass mount-dir
   else
-    fail mount-dir "mounted directory was overwritten"
+    fail mount-dir "start-up failed or mounted directory was overwritten"
   fi
 
-  run --rm -v "$TMP/single.html:/usr/share/nginx/html/index.html" "$IMAGE" true >/dev/null 2>&1
-  if [ "$(cat "$TMP/single.html")" = mine ]; then
+  if run --rm -v "$TMP/single.html:/usr/share/nginx/html/index.html" "$IMAGE" true >/dev/null 2>&1 \
+    && [ "$(cat "$TMP/single.html")" = mine ]; then
     pass mount-file
   else
-    fail mount-file "mounted index.html was overwritten"
+    fail mount-file "start-up failed or mounted index.html was overwritten"
   fi
 }
 
@@ -213,6 +223,7 @@ tools() {
 check_default
 check_custom_ports
 check_swapped_ports
+check_service_links
 check_invalid_ports
 check_mounts
 check_no_network

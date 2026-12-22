@@ -18,9 +18,9 @@ steps:
 
   - name: check-version
     image: alpine:3.25.1
+    depends_on: [wait-for-ci]
     environment:
       VERSION: ${CI_COMMIT_TAG##v}
-      REVISION: ${CI_COMMIT_SHA}
       DOCKER_USERNAME:
         from_secret: docker_username
       DOCKER_PASSWORD:
@@ -37,7 +37,7 @@ steps:
   - name: build-minimal
     image: woodpeckerci/plugin-docker-buildx:6.1.2
     privileged: true
-    depends_on: [wait-for-ci, check-version]
+    depends_on: [check-version]
     settings:
       repo: modem7/network-multitool,ghcr.io/modem7/network-multitool
       target: minimal
@@ -85,12 +85,14 @@ steps:
   # Start the published images once before anything points at them.
   - name: start-minimal
     image: modem7/network-multitool:${CI_COMMIT_TAG##v}
+    pull: true
     depends_on: [build-extra]
     commands:
       - /docker/entrypoint.sh nginx -t
 
   - name: start-extra
     image: modem7/network-multitool:${CI_COMMIT_TAG##v}-extra
+    pull: true
     depends_on: [build-extra]
     commands:
       - /docker/entrypoint.sh nginx -t

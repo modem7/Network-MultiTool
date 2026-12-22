@@ -32,7 +32,7 @@ kubectl run multitool --rm -it --image=modem7/network-multitool -- bash
 ```
 
 For a pod on every node, on the node's network, see
-[kubernetes/multitool-daemonset.yaml](kubernetes/multitool-daemonset.yaml).
+[kubernetes/multitool-daemonset.yaml](https://github.com/modem7/Network-MultiTool/blob/master/kubernetes/multitool-daemonset.yaml).
 
 ## Images
 
@@ -52,7 +52,7 @@ Both are published to Docker Hub (`modem7/network-multitool`) and the GitHub Con
 | Reachability and path | `ping`, `mtr`, `tracepath`, `traceroute`, `tcptraceroute`, `arping` | `nmap` |
 | Interfaces and sockets | `ip`, `ss`, `netstat`, `ifconfig`, `route` | `ethtool` |
 | HTTP and TLS | `curl`, `wget`, `openssl`, `nginx` | `ab` |
-| Raw connections | `telnet` | `nc`, `socat`, `iperf3` |
+| Raw connections | `telnet`, `nc` | `socat`, `iperf3`, OpenBSD `nc` |
 | Packet capture | `tcpdump` | `tshark` |
 | Files and remote access | `ssh`, `scp`, `rsync` | `lftp`, `smbclient`, `git` |
 | Data services and monitoring | | `mysql`, `psql`, `snmpget` |
@@ -84,21 +84,23 @@ The certificate and key in `/certs` are a public test fixture. Never trust them 
 
 ## Checking a release
 
-Each release is signed with [cosign](https://docs.sigstore.dev/) and carries an SBOM:
+Each release is signed with [cosign](https://docs.sigstore.dev/) (verify with cosign 3 or later) and
+carries an SBOM:
 
 ```bash
 cosign verify --key cosign.pub modem7/network-multitool:2.0.0
 ```
 
-The public key is `cosign.pub`, at the root of this repository.
+The public key is `cosign.pub`, at the root of the
+[GitHub repository](https://github.com/modem7/Network-MultiTool).
 
 ## Upgrading from the 2022 image
 
-The 2022 images stay available as `1.0.0` and `1.0.0-extra`. In 2.0.0:
+The 2022 images stay available on Docker Hub as `1.0.0` and `1.0.0-extra`. In 2.0.0:
 
 - Invalid or equal `HTTP_PORT` and `HTTPS_PORT` now stop the container. They were accepted before.
 - The page says `unknown` for the IP address when there is no network.
-- nginx logs go to the container log, not to files.
+- `HTTP_PORT` or `HTTPS_PORT` set to a `tcp://` address (Kubernetes service links) is ignored.
 - Both images have the same entrypoint and page line. `/docker-entrypoint.sh` still works.
 
 ## History
@@ -109,4 +111,4 @@ its authors. Version 2 is a rewrite.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under the [MIT licence](LICENSE).
+See [CONTRIBUTING.md](https://github.com/modem7/Network-MultiTool/blob/master/CONTRIBUTING.md). Licensed under the [MIT licence](https://github.com/modem7/Network-MultiTool/blob/master/LICENSE).
