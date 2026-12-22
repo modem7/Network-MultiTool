@@ -88,7 +88,7 @@ ok    http   200 in 2629 ms (certificate not verified)
 Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-04-12.
 ```
 
-`why tui` puts several targets on one screen, so you can see how far a fault reaches:
+From 2.5.0, `why tui` puts several targets on one screen, so you can see how far a fault reaches:
 
 ```bash
 docker run --rm -it modem7/network-multitool:full why tui https://github.com https://expired.badssl.com localhost:1

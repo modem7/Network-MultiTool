@@ -48,7 +48,7 @@ A bare `why mcp` starts the [agent server](agents.md); to test a host of that na
 
 ## Several targets at once
 
-`why tui` is a board that runs the same checks on several targets and shows them side by side, so you can see
+From 2.5.0, `why tui` is a board that runs the same checks on several targets and shows them side by side, so you can see
 whether one service, the name lookup or the network is at fault.
 
 ```bash
@@ -59,7 +59,7 @@ docker run --rm -it modem7/network-multitool:full why tui https://nas.lan db.lan
 
 `why tui [--file PATH] [--timeout DURATION] [--redact] [TARGET...]`
 
-To keep the list in a file, one target a line with `#` for comments, mount it:
+To keep the list in a file, one target a line, and mount it. Blank lines and lines starting `#` are skipped.
 
 ```bash
 docker run --rm -it -v "$PWD/targets.txt:/targets.txt:ro" modem7/network-multitool:full why tui --file /targets.txt
@@ -75,7 +75,7 @@ docker run --rm -it -v "$PWD/targets.txt:/targets.txt:ro" modem7/network-multito
 
 - A cell is `ok`, `warn`, `FAIL`, `skip` (something before it failed) or `-` (not checked for that kind of
   target). `*` marks a check that changed since the row's last run, and `...` a row being tested.
-- The top line counts the failing targets, and names the check when they all fail first at the same one.
+- The top line counts the failing targets, and names the check when two or more all fail first at the same one.
 - Nothing repeats on its own, and at most 8 targets are tested at a time.
 - On quitting, the board and the verdict of each row with a failure or warning are printed, so they stay in your
   terminal's scrollback. Exit code: `0` no failure, `1` a row's last completed run failed, `2` wrong usage.
@@ -84,6 +84,7 @@ docker run --rm -it -v "$PWD/targets.txt:/targets.txt:ro" modem7/network-multito
 - `NO_COLOR=1` turns colour off.
 - It needs a terminal for both input and output (`docker run -it`, `kubectl exec -it`), so the printout cannot be
   redirected to a file.
-- It does not ping: a bare host, such as your gateway, only shows that there is a route to it. To test a server
+- It does not ping: a bare address, such as your gateway, only shows that there is a route to it (a bare name
+  is looked up too). To test a server
   behind a name or address, give a port, such as `192.168.1.1:53`.
 - A host named `tui` is tested with `why tui:443`.
