@@ -17,7 +17,7 @@ ok    http   200 in 2629 ms (certificate not verified)
 Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-04-12.
 ```
 
-`why [--json] [--timeout DURATION] TARGET`, where `TARGET` is a URL (`http`, `https` or `tls`),
+`why [--json] [--redact] [--timeout DURATION] TARGET`, where `TARGET` is a URL (`http`, `https` or `tls`),
 `host:port` or a bare host.
 
 | Check | Looks at | Runs for |
@@ -30,6 +30,10 @@ Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-
 
 - When the port opens but TLS or HTTP then gets no answer, the verdict suggests an MTU problem where that fits.
   It does not measure the MTU: `tracepath HOST` can show it.
+- `--redact` makes a result fit to share. Addresses, the target name and the network device name become placeholders
+  such as `private-ip-1` and `host-1`; certificate names, the issuer and redirect addresses become `hidden`; the URL
+  path is dropped; and error text from a server or tool is cut to its kind, such as `connection refused`. Statuses,
+  ports, dates and loopback addresses stay. Read the output before you post it. `why mcp` has no such option.
 - It only looks. It follows no redirect, reads no body, does not ping and needs no capabilities.
 - It uses no proxy, and says so if one is set.
 - A user name, password or query in a URL is never printed, and is not sent over a connection whose certificate

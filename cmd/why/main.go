@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"time"
 
@@ -18,11 +19,12 @@ import (
 
 var version = "dev" // set by the build
 
-const usage = `usage: why [--json] [--timeout DURATION] TARGET
+const usage = `usage: why [--json] [--redact] [--timeout DURATION] TARGET
        why mcp    serve these checks to an AI agent on stdin and stdout; WHY_ALLOW lists what it may test
 
 TARGET is a URL (http, https or tls), host:port or a bare host.
   --json              print one JSON object
+  --redact            swap addresses and names for placeholders, to share the output
   --timeout DURATION  limit for each network step (default 5s)
 
 Exit code: 0 no failure, 1 a check failed, 2 wrong usage.
@@ -39,6 +41,7 @@ func run(args []string, stdout, stderr io.Writer, env why.Env) int {
 	fs := flag.NewFlagSet("why", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	asJSON := fs.Bool("json", false, "")
+	redact := fs.Bool("redact", false, "")
 	timeout := fs.Duration("timeout", 5*time.Second, "")
 
 	// The flag package stops at the first other argument, so carry on after each.
@@ -67,7 +70,15 @@ func run(args []string, stdout, stderr io.Writer, env why.Env) int {
 		return 2
 	}
 
+	if *redact {
+		// net/http logs some of what a server sends, which could not be redacted.
+		log.SetOutput(io.Discard)
+	}
+
 	result := why.Run(context.Background(), target, *timeout, env)
+	if *redact {
+		result = why.Redact(result, target)
+	}
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
