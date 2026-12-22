@@ -3,5 +3,6 @@
 !index.html
 !nginx.conf
 !go.mod
+!go.sum
 !cmd
 !internal

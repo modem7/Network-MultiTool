@@ -239,6 +239,45 @@ check_why() {
   fi
 }
 
+# ask [docker exec options]: one MCP session against the running container, one reply per line.
+ask() {
+  {
+    printf '%s\n' \
+      '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' \
+      '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+      '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+      '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"why_tcp","arguments":{"host":"localhost","port":443}}}'
+    sleep 3
+  } | docker exec -i "$@" "$NAME" why mcp 2>/dev/null
+}
+
+# every line of standard output must be a protocol message.
+replies() {
+  printf '%s\n' "$1" | docker exec -i "$NAME" jq -es "$2" >/dev/null 2>&1
+}
+
+check_mcp() {
+  start || { fail mcp "did not start"; return; }
+
+  _out=$(ask)
+  # shellcheck disable=SC2016
+  if replies "$_out" 'all(.[]; .jsonrpc == "2.0")
+      and (map(select(.id == 2))[0].result.tools | length) == 6
+      and (map(select(.id == 3))[0].result | .isError and (.content[0].text | contains("WHY_ALLOW")))'; then
+    pass mcp-nothing-allowed
+  else
+    fail mcp-nothing-allowed "got: $_out"
+  fi
+
+  _out=$(ask -e WHY_ALLOW=localhost)
+  if replies "$_out" 'map(select(.id == 3))[0].result.structuredContent.checks
+      | map(select(.name == "tcp"))[0].status | . == "ok" or . == "warn"'; then
+    pass mcp-allowed
+  else
+    fail mcp-allowed "got: $_out"
+  fi
+}
+
 check_no_why() {
   if run --rm --entrypoint sh "$IMAGE" -c '! command -v why' >/dev/null 2>&1; then
     pass why-absent
@@ -280,6 +319,7 @@ if [ "$VARIANT" = full ]; then
   tools tools-full arp-scan avahi-browse chronyc conntrack dhcping fping http iftop ipset iptables ldapsearch \
     ldns-dane lsof mdns-scan mosquitto_pub mosquitto_sub ndisc6 nethogs nft ngrep nping rdisc6 step strace websocat wg
   check_why
+  check_mcp
 else
   check_no_why
 fi
