@@ -104,8 +104,8 @@ Local testing is limited: this PC has no Docker, and the worker offers `docker b
 Already done (22 December 2026): unarchived, left the fork network, Actions enabled.
 
 1. Add the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets (the token needs read, write and delete scope to update the description), and make the GHCR package public after the first push.
-4. Approve the merge, the `1.0.0` retag and the `v2.0.0` tag.
-5. Tag a new release when package or base updates are worth publishing.
+2. Approve the merge, the `1.0.0` retag and the `v2.0.0` tag.
+3. Tag a new release when package or base updates are worth publishing.
 
 ## Done when
 
