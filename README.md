@@ -87,128 +87,18 @@ ok    http   200 in 2629 ms (certificate not verified)
 Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-04-12.
 ```
 
-`why [--json] [--timeout DURATION] TARGET`, where `TARGET` is a URL (`http`, `https` or `tls`),
-`host:port` or a bare host.
+[How to use `why`](https://github.com/modem7/Network-MultiTool/blob/master/docs/why.md). From 2.3.0, `why mcp` offers the same checks to AI agents, which can
+test nothing until you list it: see [agent access](https://github.com/modem7/Network-MultiTool/blob/master/docs/agents.md).
 
-| Check | Looks at | Runs for |
-|---|---|---|
-| `dns` | Addresses returned and where they came from | a name |
-| `route` | Source address, interface and gateway | all |
-| `tcp` | Each address: open, refused or timed out | a port is known |
-| `tls` | Chain, name and expiry (warns under 14 days) | `https`, `tls`, `host:443` |
-| `http` | One `GET`: status, redirect, time, clock difference | `http`, `https` |
+## Documentation
 
-- It only looks. It follows no redirect, reads no body, does not ping and needs no capabilities.
-- It uses no proxy, and says so if one is set.
-- A user name, password or query in a URL is never printed, and is not sent over a connection whose certificate
-  did not verify.
-- `--timeout` limits each step (default `5s`); the name lookup gets that for each DNS server, up to 3. At most 8 addresses of a name are tested.
-- Exit code: `0` no failure, `1` a check failed, `2` wrong usage. `--json` prints one object.
-- A default Docker network has no IPv6: there, a name with both IPv4 and IPv6 addresses gets a warning, and an
-  IPv6-only target fails.
-- It sees only what the container sees: not switches, access points or the far end's rules.
-
-## Agent access
-
-To test a host called `mcp`, use `why mcp:443`.
-
-`why mcp` (from 2.3.0, in `full`) serves the same checks to AI agents over
-[MCP](https://modelcontextprotocol.io) on stdin and stdout. It opens no port.
-
-```json
-{
-  "mcpServers": {
-    "why": {
-      "command": "docker",
-      "args": ["run", "-i", "--rm", "-e", "WHY_ALLOW=.home.lan,192.168.1.0/24",
-               "modem7/network-multitool:full", "why", "mcp"]
-    }
-  }
-}
-```
-
-In a container that is already running, use `docker exec -i -e WHY_ALLOW=... NAME why mcp` (or
-`kubectl exec -i`, with `WHY_ALLOW` set on the pod).
-
-**An agent can test nothing until `WHY_ALLOW` is set.** Entries are separated by commas or spaces:
-
-| Entry | Allows |
+| Page | What is in it |
 |---|---|
-| `nas`, `nas.home.lan` | that name |
-| `.home.lan` or `*.home.lan` | any name below `home.lan`, not `home.lan` itself |
-| `192.168.1.0/24`, `192.168.1.20` | an address written as the target |
-| `*` | any target |
-
-An allowed name may resolve to any address other than those below, whatever the ranges say. A wrong
-entry stops `why mcp` with a message.
-
-Never tested for an agent, even with `*`: link-local addresses, cloud metadata addresses
-(`169.254.0.0/16`, `fd00:ec2::/32`, `fd20:ce::254`, `100.100.100.200`, `168.63.129.16`,
-`192.0.0.192`, `fd00:c1::a9fe:a9fe`, `fd00:42::42`, `fd00:a9fe:a9fe::1`), their IPv4-mapped and `64:ff9b::/96` forms, all of `64:ff9b:1::/48`, and multicast and
-unspecified addresses. A NAT64 prefix of your own network cannot be recognised.
-
-The tools are `why`, `why_dns`, `why_route`, `why_tcp`, `why_tls` and `why_http`. They take no commands,
-file paths or flags, and no user name, password or query. A URL may carry a path, which is sent. Text in fields starting `untrusted_` came from the
-far end.
-
-These limits hold only when this server is the agent's one way in, started by a command you wrote into
-its configuration. An agent that can run `docker` or `kubectl` itself can get round them.
-
-## Settings
-
-| Setting | Default | What it does |
-|---|---|---|
-| `HTTP_PORT` | `80` | Port the web server listens on for HTTP |
-| `HTTPS_PORT` | `443` | Port for HTTPS, with a self-signed certificate |
-
-Both must be numbers from 1 to 65535 and must differ, or the container stops with a message
-(`why` ignores them).
-Mount your own directory, or your own `index.html`, at `/usr/share/nginx/html` and it is left as it is.
-Any command you give replaces the web server.
-
-With `--network host`, pick free ports:
-
-```bash
-docker run -d --network host -e HTTP_PORT=1180 -e HTTPS_PORT=11443 modem7/network-multitool
-```
-
-## Permissions
-
-| To use | Needs |
-|---|---|
-| DNS, HTTP and TLS tools, `nc`, `telnet`, `nmap -sT` | nothing extra |
-| `ping`, `mtr`, `traceroute`, `tcptraceroute`, `tcpdump`, `ngrep`, `arping`, `fping`, `nping`, `arp-scan`, `ndisc6`, `rdisc6`, `iftop`, other `nmap` scans | `NET_RAW` (Docker grants it by default; hardened Kubernetes pods do not) |
-| Changing interfaces or routes, `nft`, `iptables`, `conntrack`, `ipset`, `wg` | `--cap-add NET_ADMIN` |
-| `nethogs`, capturing with `tshark` | `NET_ADMIN` and `NET_RAW` |
-| `strace` on another process | `SYS_PTRACE` |
-| The host's interfaces, firewall, DHCP or mDNS | `--network host`, with the capabilities above |
-
-Without `NET_RAW`, `mtr` and `fping` do not start at all.
-
-`chronyc` talks to a running `chronyd`, which the image does not start; `chronyd -Q 'server pool.ntp.org iburst'`
-reports the clock offset without one. `avahi-browse` needs the host's Avahi daemon, through its D-Bus
-socket; `mdns-scan` does not.
-
-## Checking a release
-
-Each release is signed keyless with [cosign](https://docs.sigstore.dev/) (verify with cosign 3 or
-later) and carries an SBOM. This checks that the image was built by this repository's release workflow:
-
-```bash
-cosign verify \
-  --certificate-identity https://github.com/modem7/Network-MultiTool/.github/workflows/release.yml@refs/tags/v2.0.0 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  modem7/network-multitool:2.0.0
-```
-
-## Upgrading from the 2022 image
-
-The 2022 images stay available on Docker Hub as `1.0.0` and `1.0.0-extra`. In 2.0.0:
-
-- Invalid or equal `HTTP_PORT` and `HTTPS_PORT` now stop the container. They were accepted before.
-- The page says `unknown` for the IP address when there is no network.
-- `HTTP_PORT` or `HTTPS_PORT` set to a `tcp://` address (Kubernetes service links) is ignored.
-- Both images have the same entrypoint and page line. `/docker-entrypoint.sh` still works.
+| [why](https://github.com/modem7/Network-MultiTool/blob/master/docs/why.md) | The `why` command: targets, checks and limits |
+| [agents](https://github.com/modem7/Network-MultiTool/blob/master/docs/agents.md) | `why mcp` for AI agents, and what it refuses |
+| [server](https://github.com/modem7/Network-MultiTool/blob/master/docs/server.md) | `HTTP_PORT`, `HTTPS_PORT`, your own page, permissions, upgrading from 2022 |
+| [releases](https://github.com/modem7/Network-MultiTool/blob/master/docs/releases.md) | Checking a release's signature |
+| [recipes](https://github.com/modem7/Network-MultiTool/blob/master/docs/recipes.md) | Finding your switch port, spotting a second DHCP server |
 
 ## History
 
