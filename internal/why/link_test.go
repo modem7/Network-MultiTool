@@ -48,6 +48,7 @@ func (f *fakeSys) symlink(path, to string) {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		f.t.Fatal(err)
 	}
+	os.Remove(p) // an adapter that comes back has its links already
 	if err := os.Symlink(filepath.Join(f.root, to), p); err != nil {
 		f.t.Fatal(err)
 	}

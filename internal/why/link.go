@@ -46,19 +46,20 @@ type Link struct {
 	show    func(string) string
 	notes   []string
 
-	hw       hardware
-	set      settings
-	cur      linkState
-	wasDown  bool // down at the start
-	start    time.Time
-	last     time.Time // the latest reading
-	downFor  time.Duration
-	drops    int
-	speed    int // the latest speed while up
-	duplex   string
-	rose     map[string]uint64 // counters, since the start
-	unshown  map[string]uint64 // counters, since the latest event
-	events   []LinkEvent
+	hw      hardware
+	set     settings
+	cur     linkState
+	wasDown bool // down at the start
+	start   time.Time
+	last    time.Time // the latest reading
+	downFor time.Duration
+	drops   int
+	speed   int // the latest speed while up
+	duplex  string
+	rose    map[string]uint64 // counters, since the start
+	unshown map[string]uint64 // counters, since the latest event
+	ahead   int               // drops counted before the kernel counted them
+	events  []LinkEvent
 }
 
 // OpenLink reads an interface; with no name, the one the default route uses. An error is one of usage.
