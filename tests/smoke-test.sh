@@ -155,7 +155,6 @@ check_mounts() {
     pass mount-dir
   else
     fail mount-dir "start-up failed or mounted directory was overwritten: $_out"
-    mount_report
   fi
 
   if _out=$(run --rm -v "$TMP/single.html:/usr/share/nginx/html/index.html" "$IMAGE" true 2>&1) \
@@ -166,10 +165,30 @@ check_mounts() {
   fi
 }
 
-# Shows what the container sees of a mount, when a mount check has failed.
-mount_report() {
-  run --rm -v "$TMP/dir:/usr/share/nginx/html" --entrypoint sh "$IMAGE" -c \
-    'ls -l /bin/mount; echo "mount lines: $(mount | wc -l)"; mount 2>&1 | grep nginx; grep nginx /proc/mounts' 2>&1
+# Each layer lengthens the root line of /proc/mounts, and "mount" lists nothing once it is too long.
+check_mounts_deep() {
+  _deep=nm-smoke-deep-$$
+  if ! {
+    echo "FROM $IMAGE"
+    _n=0
+    while [ "$_n" -lt 30 ]; do
+      _n=$((_n + 1))
+      echo "RUN touch /tmp/layer$_n"
+    done
+  } | docker buildx build --builder default ${PLATFORM:+--platform "$PLATFORM"} --load -q -t "$_deep" - >/dev/null; then
+    fail mount-deep "cannot build a deeper image"
+    return
+  fi
+
+  mkdir -p "$TMP/deep"
+  echo mine >"$TMP/deep/index.html"
+  if _out=$(run --rm -v "$TMP/deep:/usr/share/nginx/html" "$_deep" true 2>&1) \
+    && [ "$(cat "$TMP/deep/index.html")" = mine ]; then
+    pass mount-deep
+  else
+    fail mount-deep "mounted directory was overwritten: $_out (root line: $(run --rm --entrypoint head "$_deep" -n 1 /proc/mounts | wc -c) bytes)"
+  fi
+  docker rmi -f "$_deep" >/dev/null 2>&1
 }
 
 check_no_network() {
@@ -313,6 +332,7 @@ check_swapped_ports
 check_service_links
 check_invalid_ports
 check_mounts
+check_mounts_deep
 check_no_network
 check_command_override
 check_non_root
