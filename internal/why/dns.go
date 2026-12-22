@@ -12,7 +12,11 @@ import (
 
 // checkDNS looks the name up and returns each address once.
 func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) (Check, []netip.Addr) {
-	source := "resolver " + strings.Join(env.Resolvers, ", ")
+	servers := make([]string, len(env.Resolvers))
+	for i, s := range env.Resolvers {
+		servers[i] = mark(markAddr, clean(s))
+	}
+	source := "resolver " + strings.Join(servers, ", ")
 	if len(env.Resolvers) == 0 {
 		source = "no resolver is configured"
 	}
@@ -40,16 +44,16 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &dnsErr) && dnsErr.IsTimeout:
 		c.Evidence = "the lookup timed out (" + source + ")"
 	case err != nil:
-		c.Evidence = "the lookup failed: " + clean(err.Error()) + " (" + source + ")"
+		c.Evidence = "the lookup failed: " + mark(markError, clean(err.Error())) + " (" + source + ")"
 	case len(addrs) == 0:
 		c.Evidence = "no addresses for the name (" + source + ")"
 	default:
 		text := make([]string, len(addrs))
 		for i, a := range addrs {
-			text[i] = a.String()
+			text[i] = mark(markAddr, a.String())
 		}
 		c.Status = OK
-		c.Evidence = clean(host) + " -> " + strings.Join(text, ", ") + " (" + source + ")"
+		c.Evidence = mark(markHost, clean(host)) + " -> " + strings.Join(text, ", ") + " (" + source + ")"
 	}
 	return c, addrs
 }

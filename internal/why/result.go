@@ -39,6 +39,8 @@ type Result struct {
 	Verdict string   `json:"verdict"`
 	Notes   []string `json:"notes"`
 	Checks  []Check  `json:"checks"`
+
+	marked []Check // Checks with their marks, for Redact
 }
 
 // ExitCode is 1 when a check failed.

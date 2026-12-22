@@ -84,3 +84,12 @@ func TestUsageNamesMCP(t *testing.T) {
 		t.Errorf("usage: %s", out)
 	}
 }
+
+func TestRunRedact(t *testing.T) {
+	for _, args := range [][]string{{"--redact", "--json", "192.0.2.77"}, {"192.0.2.77", "--json", "--redact"}} {
+		_, stdout, _ := call(args...)
+		if strings.Contains(stdout, "192.0.2.77") || !strings.Contains(stdout, "public-ip-1") {
+			t.Errorf("%v: got %q", args, stdout)
+		}
+	}
+}

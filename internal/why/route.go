@@ -50,10 +50,17 @@ func checkRoute(ctx context.Context, addrs []netip.Addr, timeout time.Duration, 
 		r, err := env.Route(ctx, a)
 		if errors.Is(err, errRouteUnread) || err != nil && ctx.Err() != nil {
 			why := strings.ReplaceAll(err.Error(), "\n", ": ")
-			return Detail{Address: a.String(), Status: Warn, Evidence: "could not read the route: " + clean(why)}
+			return Detail{Address: a.String(), Status: Warn, Evidence: "could not read the route: " + mark(markError, clean(why))}
 		}
 		if err != nil {
-			return Detail{Address: a.String(), Status: Fail, Evidence: "no route: " + clean(err.Error())}
+			return Detail{Address: a.String(), Status: Fail, Evidence: "no route: " + mark(markError, clean(err.Error()))}
+		}
+		r.Dev = mark(markDevice, r.Dev)
+		if r.Gateway != "" {
+			r.Gateway = mark(markAddr, r.Gateway)
+		}
+		if r.Source != "" {
+			r.Source = mark(markAddr, r.Source)
 		}
 		return Detail{Address: a.String(), Status: OK, Evidence: r.String()}
 	})
