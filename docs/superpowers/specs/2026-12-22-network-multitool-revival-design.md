@@ -19,12 +19,13 @@ Upstream (`wbitt/Network-MultiTool`) is maintained and publishes by hand, with n
 
 - Wordle and the other archived images.
 - An OpenShift variant (never published by this repo) or a Fedora variant.
-- Keeping upstream merges clean.
-- New tools beyond what upstream ships.
+- Keeping any tie to upstream.
+
+New tools and an interface are wanted by the owner and are being designed separately; this document covers the base image and pipeline.
 
 ## Approaches
 
-1. **Own rebuild (chosen by the owner).** One Dockerfile, two targets, own pipeline, borrowing upstream's entrypoint fixes and smoke test. More to maintain, and it diverges from upstream.
+1. **Own rebuild (chosen by the owner).** One Dockerfile, two targets, own pipeline, written from scratch. More to maintain.
 2. **Stay close to upstream.** Merge upstream `master`, add tags, signing and Renovate. Easy to re-sync, but mostly a copy.
 3. **Retag upstream's image.** Least work, but no revamp.
 
@@ -82,7 +83,7 @@ Publishing only happens from the release workflow and the one-off retag, and onl
 
 ## Tests
 
-`tests/smoke-test.sh IMAGE VARIANT`, adapted from upstream (credited): nginx configuration, listed tools present, default and custom ports, invalid input, restart, mounted web root, both entrypoint paths. The healthcheck and OpenShift checks are dropped. The test is written first and run against the 2022 image to show which contracts it already meets.
+`tests/smoke-test.sh IMAGE VARIANT`, written fresh: nginx configuration, listed tools present, default and custom ports, invalid input, restart, mounted web root, both entrypoint paths. The test is written first and run against the 2022 image to show which contracts it already meets.
 
 Local testing is limited: this PC has no Docker, and the worker offers `docker build`, `run`, `ps`, `logs` and `images` only. Builds and run checks go through the worker; the full smoke test and other architectures are proven in CI.
 
@@ -90,19 +91,19 @@ Local testing is limited: this PC has no Docker, and the worker offers `docker b
 
 - Apply the `DefaultRepo` baseline, keeping what is repo-specific.
 - `.github/settings.yml`: `_extends: .github`, fixed topic typo (`mutitool`).
-- `renovate.json`: `github>modem7/renovate-config`. `"forkProcessing": "enabled"` is added only if the repo is still a fork, because Renovate skips forks by default. Digest and patch updates automerge once CI passes; merging publishes nothing.
-- `LICENSE`: keep `Copyright (c) 2019 Praqma`, add `Copyright (c) 2026 modem7`.
-- `README.md`: rewritten (what it is, tags, tools, usage, Kubernetes, verifying signatures, upgrading from the 2022 image, credits to Praqma and WBITT).
-- Add `kubernetes/multitool-daemonset.yaml`, adapted from upstream.
+- `renovate.json`: `github>modem7/renovate-config`. Digest and patch updates automerge once CI passes; merging publishes nothing.
+- `LICENSE`: MIT, `Copyright (c) 2026 modem7` only (owner's decision). This holds only if no existing file is carried over or adapted: the Dockerfile, entrypoint, nginx configuration, web page, README, tests and manifests are all written fresh from the contracts in this document.
+- `README.md`: rewritten (what it is, tags, tools, usage, Kubernetes, verifying signatures, upgrading from the 2022 image).
+- Add `kubernetes/multitool-daemonset.yaml`, written fresh.
 - Remove `.drone.yml` and the old `CI.yml`.
 - No `CLAUDE.md` or `AGENTS.md`.
 - The `alpine-extra` branch is deleted after the release, with the owner's agreement.
 
 ## What the owner does or approves
 
-1. Approve unarchiving the repo.
-2. Leave the fork network (Settings, Danger Zone), after unarchiving and before the first pull request. It is permanent and drops the repo's issues and pull requests; git history stays. Then check that Actions is enabled.
-3. Add the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets (the token needs read, write and delete scope to update the description), and make the GHCR package public after the first push.
+Already done (22 December 2026): unarchived, left the fork network, Actions enabled.
+
+1. Add the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets (the token needs read, write and delete scope to update the description), and make the GHCR package public after the first push.
 4. Approve the merge, the `1.0.0` retag and the `v2.0.0` tag.
 5. Tag a new release when package or base updates are worth publishing.
 
