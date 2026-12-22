@@ -7,7 +7,7 @@ later) and carries an SBOM. This checks that the image was built by this reposit
 
 ```bash
 cosign verify \
-  --certificate-identity https://github.com/modem7/Network-MultiTool/.github/workflows/release.yml@refs/tags/v2.3.0 \
+  --certificate-identity https://github.com/modem7/Network-MultiTool/.github/workflows/release.yml@refs/tags/v2.4.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  modem7/network-multitool:2.3.0
+  modem7/network-multitool:2.4.0
 ```
