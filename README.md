@@ -90,7 +90,7 @@ Each release is signed with [cosign](https://docs.sigstore.dev/) and carries an 
 cosign verify --key cosign.pub modem7/network-multitool:2.0.0
 ```
 
-[cosign.pub](cosign.pub) is in this repository.
+The public key is `cosign.pub`, at the root of this repository.
 
 ## Upgrading from the 2022 image
 
