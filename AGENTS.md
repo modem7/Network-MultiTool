@@ -6,7 +6,7 @@ A container image of network troubleshooting tools with a small nginx test serve
 
 | Path | What it is |
 |---|---|
-| `Dockerfile` | Two targets: `minimal`, and `extra` built on top of it |
+| `Dockerfile` | Three targets: `minimal`, `extra` on top of it, and `full` on top of `extra` |
 | `entrypoint.sh` | POSIX sh: checks the ports, writes the page, sets the ports, runs the command |
 | `nginx.conf` | The two `listen` lines end in markers the entrypoint rewrites |
 | `tests/smoke-test.sh` | Behaviour every built image must have |
@@ -18,7 +18,7 @@ A container image of network troubleshooting tools with a small nginx test serve
 
 ```bash
 docker build --target minimal -t nm:minimal .
-sh tests/smoke-test.sh nm:minimal minimal
+sh tests/smoke-test.sh nm:minimal minimal   # and the same for extra and full
 sh tests/release-test.sh
 git ls-files -z '*.sh' | xargs -0 shellcheck
 ```
@@ -50,6 +50,6 @@ at the version's tag; `scripts/release.sh` verifies that before it moves any oth
 
 Push one release tag at a time and let it finish: a third waiting run cancels the second.
 
-If a release fails after pushing its images, delete the `X.Y.Z` and `X.Y.Z-extra` tags by hand and
+If a release fails after pushing its images, delete the `X.Y.Z`, `X.Y.Z-extra` and `X.Y.Z-full` tags by hand and
 run it again, or release the next version. A tag that already exists is never built again. A failed
 description update does not fail the release.

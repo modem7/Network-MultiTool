@@ -1,7 +1,11 @@
 # Network MultiTool
 
 [![CI](https://github.com/modem7/Network-MultiTool/actions/workflows/ci.yml/badge.svg)](https://github.com/modem7/Network-MultiTool/actions/workflows/ci.yml)
+[![Release](https://github.com/modem7/Network-MultiTool/actions/workflows/release.yml/badge.svg?event=push)](https://github.com/modem7/Network-MultiTool/actions/workflows/release.yml)
+[![Version](https://img.shields.io/docker/v/modem7/network-multitool?sort=semver&label=version)](https://hub.docker.com/r/modem7/network-multitool/tags)
 [![Docker pulls](https://img.shields.io/docker/pulls/modem7/network-multitool)](https://hub.docker.com/r/modem7/network-multitool)
+[![Image size](https://img.shields.io/docker/image-size/modem7/network-multitool/latest?label=latest%20size)](https://hub.docker.com/r/modem7/network-multitool/tags)
+[![Licence](https://img.shields.io/github/license/modem7/Network-MultiTool)](https://github.com/modem7/Network-MultiTool/blob/master/LICENSE)
 
 One small image with the tools you reach for when a container, pod or host cannot talk to something.
 It runs a tiny web server by default, so it stays up while you `exec` into it, and so you have
@@ -36,27 +40,33 @@ For a pod on every node, on the node's network, see
 
 ## Images
 
+![full contains extra, which contains minimal](https://raw.githubusercontent.com/modem7/Network-MultiTool/master/docs/images/variants.svg)
+
 | Image | Tags |
 |---|---|
 | minimal | `latest`, `minimal`, `alpine-minimal`, `2`, `2.0`, `2.0.0` |
 | extra | `extra`, `alpine-extra`, `2-extra`, `2.0-extra`, `2.0.0-extra` |
+| full | `full`, `2-full`, `2.1-full`, `2.1.0-full` (from 2.1.0) |
 
-Both are published to Docker Hub (`modem7/network-multitool`) and the GitHub Container Registry
+All are published to Docker Hub (`modem7/network-multitool`) and the GitHub Container Registry
 (`ghcr.io/modem7/network-multitool`). Pin a version tag if you need the same tools every time.
+`latest` is `minimal`; `full` is only pulled if you ask for it, and is about 140 MB larger than `extra` unpacked.
 
 ## What is inside
 
-| Job | minimal | added by extra |
-|---|---|---|
-| DNS | `dig`, `nslookup` | |
-| Reachability and path | `ping`, `mtr`, `tracepath`, `traceroute`, `tcptraceroute`, `arping` | `nmap` |
-| Interfaces and sockets | `ip`, `ss`, `netstat`, `ifconfig`, `route` | `ethtool` |
-| HTTP and TLS | `curl`, `wget`, `openssl`, `nginx` | `ab` |
-| Raw connections | `telnet`, `nc` | `socat`, `iperf3`, OpenBSD `nc` |
-| Packet capture | `tcpdump` | `tshark` |
-| Files and remote access | `ssh`, `scp`, `rsync` | `lftp`, `smbclient`, `git` |
-| Data services and monitoring | | `mysql`, `psql`, `snmpget` |
-| Everyday | `bash`, `jq`, `ps` | |
+| Job | minimal | added by extra | added by full |
+|---|---|---|---|
+| DNS | `dig`, `nslookup` | | `ldns-dane` and other ldns tools |
+| Reachability and path | `ping`, `mtr`, `tracepath`, `traceroute`, `tcptraceroute`, `arping` | `nmap` | `fping`, `nping`, `arp-scan`, `ndisc6`, `rdisc6` |
+| Interfaces and sockets | `ip`, `ss`, `netstat`, `ifconfig`, `route` | `ethtool` | `wg`, `iftop`, `nethogs`, `lsof` |
+| HTTP and TLS | `curl`, `wget`, `openssl`, `nginx` | `ab` | `http` (HTTPie), `step` |
+| Raw connections | `telnet`, `nc` | `socat`, `iperf3`, OpenBSD `nc` | `websocat` |
+| Packet capture | `tcpdump` | `tshark` | `ngrep` |
+| Files and remote access | `ssh`, `scp`, `rsync` | `lftp`, `smbclient`, `git` | |
+| Data services and monitoring | | `mysql`, `psql`, `snmpget` | `ldapsearch`, `mosquitto_pub`, `mosquitto_sub` |
+| Everyday | `bash`, `jq`, `ps` | | `strace` |
+| Firewall and NAT | | | `nft`, `iptables`, `conntrack`, `ipset` |
+| Local network services | | | `dhcping`, `mdns-scan`, `avahi-browse`, `chronyc` |
 
 `apk add` works inside the container for anything else.
 
@@ -77,8 +87,18 @@ With `--network host`, pick free ports:
 docker run -d --network host -e HTTP_PORT=1180 -e HTTPS_PORT=11443 modem7/network-multitool
 ```
 
-Some tools need more than the default permissions, for example `--cap-add NET_ADMIN` to change
-interfaces or routes.
+## Permissions
+
+| To use | Needs |
+|---|---|
+| DNS, HTTP, TLS and TCP tools | nothing extra |
+| `ping`, `mtr`, `tcpdump`, `arping`, `fping`, `nping`, `arp-scan`, `iftop` | `NET_RAW` (Docker grants it by default; hardened Kubernetes pods do not) |
+| Changing interfaces or routes, `nft`, `iptables`, `conntrack`, `ipset`, `wg` | `--cap-add NET_ADMIN` |
+| Capturing with `tshark` | `NET_ADMIN` and `NET_RAW` |
+| `strace` on another process | `SYS_PTRACE` |
+| The host's interfaces, firewall, DHCP or mDNS | `--network host`, with the capabilities above |
+
+`avahi-browse` also needs a running Avahi daemon to talk to; `mdns-scan` does not.
 
 The certificate and key in `/certs` are a public test fixture. Never trust them for anything real.
 
@@ -108,6 +128,8 @@ The 2022 images stay available on Docker Hub as `1.0.0` and `1.0.0-extra`. In 2.
 This project began as a fork of [praqma/network-multitool](https://github.com/Praqma/Network-MultiTool),
 later maintained as [wbitt/Network-MultiTool](https://github.com/wbitt/Network-MultiTool). Thank you to
 its authors. Version 2 is a rewrite.
+
+The 2026 rework was AI-assisted (Claude Code). Nothing is released without the maintainer's approval.
 
 ## Contributing
 
