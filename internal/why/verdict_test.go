@@ -18,6 +18,7 @@ func TestVerdict(t *testing.T) {
 		{[]Check{{Name: "tcp", Status: Fail, Evidence: "port 22 timed out"}}, "No answer on the port. Likely: a firewall drops it, or the host is down."},
 		{[]Check{{Name: "tcp", Status: Fail, Evidence: "port 22 host unreachable"}}, "The port could not be reached: port 22 host unreachable."},
 		{[]Check{ok, {Name: "tls", Status: Fail, Evidence: "certificate expired on 2026-12-19"}, {Name: "http", Status: Fail}}, "certificate expired on 2026-12-19"},
+		{[]Check{{Name: "tls", Status: Fail, Evidence: "handshake failed: connection reset by peer"}}, "The TLS handshake failed: handshake failed: connection reset by peer. Likely:"},
 		{[]Check{{Name: "http", Status: Fail, Evidence: "503 in 4 ms"}}, "The server answered with an error."},
 		{[]Check{{Name: "http", Status: Fail, Evidence: "no response"}}, "The web request failed: no response."},
 		{[]Check{ok, {Name: "http", Status: Warn, Evidence: "401 in 4 ms"}}, "No failure, but http: 401 in 4 ms."},

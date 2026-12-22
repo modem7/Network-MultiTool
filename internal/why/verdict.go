@@ -25,6 +25,9 @@ func verdict(r Result, t Target) string {
 			}
 			return "The port could not be reached: " + c.Evidence + "."
 		case "tls":
+			if strings.Contains(c.Evidence, "handshake failed") {
+				return "The TLS handshake failed: " + c.Evidence + ". Likely: the port does not speak TLS, or something on the way is cutting the connection."
+			}
 			return "The certificate or TLS set-up is at fault: " + c.Evidence + "."
 		}
 		if strings.HasPrefix(c.Evidence, "5") {

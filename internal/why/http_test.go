@@ -131,3 +131,23 @@ func TestHTTPPasswordNotPrinted(t *testing.T) {
 		t.Errorf("password printed: %s", out)
 	}
 }
+
+func TestHTTPWithholdsSecretsWhenUnverified(t *testing.T) {
+	a := newAuthority(t)
+	var auth, query string
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		auth, query = r.Header.Get("Authorization"), r.URL.RawQuery
+	}))
+	s.TLS = &tls.Config{Certificates: []tls.Certificate{a.issue(t, testNow.AddDate(-1, 0, 0), testNow.AddDate(0, 0, -3))}}
+	s.StartTLS()
+	defer s.Close()
+	env := fakeEnv()
+	env.Roots = a.pool
+	r := check(t, strings.Replace(s.URL, "https://", "https://u:s3cret@", 1)+"/x?token=abc", env)
+	if auth != "" || query != "" {
+		t.Errorf("sent over an unverified connection: %q %q", auth, query)
+	}
+	if e := find(r, "http").Evidence; !strings.Contains(e, "user name, password and query not sent") {
+		t.Errorf("evidence: %s", e)
+	}
+}

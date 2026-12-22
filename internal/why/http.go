@@ -36,7 +36,12 @@ func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeo
 	if env.Roots != nil {
 		client.Transport.(*http.Transport).TLSClientConfig.RootCAs = env.Roots
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, t.URL.String(), nil)
+	// Whoever answers an unverified connection gets nothing secret from the URL.
+	target, withheld := *t.URL, false
+	if t.Scheme == "https" && !verified && (target.User != nil || target.RawQuery != "") {
+		target.User, target.RawQuery, withheld = nil, "", true
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
 		c.Evidence = "the request could not be made"
 		return c
@@ -75,6 +80,9 @@ func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeo
 	}
 	if t.Scheme == "https" && !verified {
 		c.Evidence += " (certificate not verified)"
+	}
+	if withheld {
+		c.Evidence += "; user name, password and query not sent"
 	}
 	if there, err := http.ParseTime(res.Header.Get("Date")); err == nil {
 		if skew := env.Now().Sub(there).Abs().Round(time.Second); skew > maxSkew {

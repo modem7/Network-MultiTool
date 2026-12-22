@@ -3,6 +3,11 @@
 # A problem writing a file is a warning: the command must still run.
 set -u
 
+# "why" prints JSON too, so nothing may come before it. Only the full image has it.
+if [ "${1:-}" = why ] && command -v why >/dev/null 2>&1; then
+  exec "$@"
+fi
+
 WEB_ROOT=/usr/share/nginx/html
 NGINX_CONF=/etc/nginx/nginx.conf
 # Kubernetes sets these to tcp://... for a Service named "http" or "https".
