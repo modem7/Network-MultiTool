@@ -155,6 +155,7 @@ check_mounts() {
     pass mount-dir
   else
     fail mount-dir "start-up failed or mounted directory was overwritten: $_out"
+    mount_report
   fi
 
   if _out=$(run --rm -v "$TMP/single.html:/usr/share/nginx/html/index.html" "$IMAGE" true 2>&1) \
@@ -163,6 +164,12 @@ check_mounts() {
   else
     fail mount-file "start-up failed or mounted index.html was overwritten: $_out"
   fi
+}
+
+# Shows what the container sees of a mount, when a mount check has failed.
+mount_report() {
+  run --rm -v "$TMP/dir:/usr/share/nginx/html" --entrypoint sh "$IMAGE" -c \
+    'ls -l /bin/mount; echo "mount lines: $(mount | wc -l)"; mount 2>&1 | grep nginx; grep nginx /proc/mounts' 2>&1
 }
 
 check_no_network() {

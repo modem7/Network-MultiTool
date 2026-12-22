@@ -144,7 +144,7 @@ entry stops `why mcp` with a message.
 
 Never tested for an agent, even with `*`: link-local addresses, cloud metadata addresses
 (`169.254.0.0/16`, `fd00:ec2::/32`, `fd20:ce::254`, `100.100.100.200`, `168.63.129.16`,
-`192.0.0.192`), their IPv4-mapped and `64:ff9b::/96` forms, all of `64:ff9b:1::/48`, and multicast and
+`192.0.0.192`, `fd00:c1::a9fe:a9fe`, `fd00:42::42`, `fd00:a9fe:a9fe::1`), their IPv4-mapped and `64:ff9b::/96` forms, all of `64:ff9b:1::/48`, and multicast and
 unspecified addresses. A NAT64 prefix of your own network cannot be recognised.
 
 The tools are `why`, `why_dns`, `why_route`, `why_tcp`, `why_tls` and `why_http`. They take no commands,

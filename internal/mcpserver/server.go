@@ -14,8 +14,9 @@ import (
 	"github.com/modem7/Network-MultiTool/internal/why"
 )
 
+var callLimit = time.Minute // a variable so that tests can shorten it
+
 const (
-	callLimit = time.Minute
 	atOnce    = 4
 	textLimit = 500
 )
@@ -211,17 +212,27 @@ func (s *server) run(ctx context.Context, t why.Target, until string, seconds *i
 	if err := s.allow.Host(t.Host); err != nil {
 		return output{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, callLimit)
-	defer cancel()
+	// Waiting for a turn has its own limit, so that it does not shorten the check.
+	wait := time.NewTimer(callLimit)
+	defer wait.Stop()
 	select {
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()
-	case <-ctx.Done():
+	case <-wait.C:
 		return output{}, errors.New("too many checks are running; try again")
+	case <-ctx.Done():
+		return output{}, ctx.Err()
 	}
+	ctx, cancel := context.WithTimeout(ctx, callLimit)
+	defer cancel()
 	env := s.env
 	env.Until = until
-	return convert(why.Run(ctx, t, time.Duration(each)*time.Second, env)), nil
+	result := why.Run(ctx, t, time.Duration(each)*time.Second, env)
+	// A check cut short looks like a fault at the far end, so say what happened instead.
+	if ctx.Err() != nil {
+		return output{}, errors.New("the call reached its time limit; use a shorter timeout_seconds or a narrower tool")
+	}
+	return convert(result), nil
 }
 
 func convert(r why.Result) output {

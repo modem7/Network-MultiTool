@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // Allow says what an agent may test. The zero value allows nothing.
@@ -26,7 +27,7 @@ func ParseAllow(s string) (Allow, error) {
 			a.all = true
 			continue
 		}
-		if p, err := netip.ParsePrefix(e); err == nil {
+		if p, err := netip.ParsePrefix(e); err == nil && !p.Addr().Is4In6() {
 			a.ranges = append(a.ranges, p.Masked())
 			continue
 		}
@@ -48,13 +49,15 @@ func ParseAllow(s string) (Allow, error) {
 
 func normalise(name string) string { return strings.TrimSuffix(strings.ToLower(name), ".") }
 
+// isName also turns down a last label that is all digits: that is a mistyped address, not a name.
 func isName(s string) bool {
-	for label := range strings.SplitSeq(s, ".") {
+	labels := strings.Split(s, ".")
+	for _, label := range labels {
 		if label == "" || strings.Trim(label, "abcdefghijklmnopqrstuvwxyz0123456789-_") != "" {
 			return false
 		}
 	}
-	return true
+	return strings.Trim(labels[len(labels)-1], "0123456789") != ""
 }
 
 // Empty reports whether nothing is allowed.
@@ -74,6 +77,10 @@ func (a Allow) Host(host string) error {
 	if a.Empty() {
 		return errors.New("nothing may be tested yet: " + allowHelp)
 	}
+	// Lower-casing turns some other letters into ASCII ones, so those are turned down first.
+	if strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) {
+		return errors.New("write an international name in its xn-- form")
+	}
 	if a.all && host != "" {
 		return nil
 	}
@@ -92,6 +99,8 @@ func (a Allow) Host(host string) error {
 var metadata = []netip.Addr{
 	netip.MustParseAddr("fd20:ce::254"), netip.MustParseAddr("100.100.100.200"),
 	netip.MustParseAddr("168.63.129.16"), netip.MustParseAddr("192.0.0.192"),
+	// Oracle, Scaleway and Akamai over IPv6.
+	netip.MustParseAddr("fd00:c1::a9fe:a9fe"), netip.MustParseAddr("fd00:42::42"), netip.MustParseAddr("fd00:a9fe:a9fe::1"),
 }
 
 // refusedRanges are refused whole. fd00:ec2::/32 is AWS's instance services (metadata, pod identity, DNS, time).

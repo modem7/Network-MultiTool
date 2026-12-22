@@ -80,7 +80,7 @@ func clean(s string) string { return Shorten(s, 200) }
 // Shorten removes control and format characters and keeps at most max characters.
 func Shorten(s string, max int) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Variation_Selector) {
 			return -1
 		}
 		return r
