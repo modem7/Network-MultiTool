@@ -119,6 +119,19 @@ Verdict: the certificate has expired.
   characters removed and is returned in a field marked as untrusted.
 - Each call has a time limit.
 
+## Intermittent faults (proposed, after step 3)
+
+Example: a firewall logs a port going down and up, started by the PC on the other end. `why` cannot
+answer that, because it tests one moment. Two further checks would help:
+
+- `why watch TARGET`: repeats the checks and records each change with its time, to line up against
+  another device's log.
+- `why link [INTERFACE]`: on a Linux host, with host networking: link state changes, speed and duplex,
+  error counters and energy-saving settings.
+
+Neither can see a Windows or macOS machine's adapter (in Docker Desktop, host networking is the
+Linux VM's), and the README says so. They get their own design before being built.
+
 ## Order of release
 
 Each step is a release on its own and leaves a working image.
