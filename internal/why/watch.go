@@ -165,6 +165,15 @@ func WriteEvent(w io.Writer, e Event) {
 			was = " (was: " + e.Was.Evidence + ")"
 		}
 		fmt.Fprintf(w, "%s  %-6s%-10s%s%s\n", e.Time, label(e.Status), e.Check, e.Evidence, was)
+		// The one line names one address, so say which others are at fault. The gateway and resolver
+		// lines already name each.
+		if len(e.Details) > 1 && e.Check != "gateway" && e.Check != "resolver" {
+			for _, d := range e.Details {
+				if d.Status != OK {
+					fmt.Fprintf(w, "                      %-6s%s  %s\n", label(d.Status), d.Address, d.Evidence)
+				}
+			}
+		}
 	}
 }
 
@@ -187,52 +196,65 @@ func steady(evidence string) string {
 		if rune(m[1]) != markError {
 			return m
 		}
-		return kinds.FindString(m)
+		return kinds.FindString(m[2 : len(m)-1])
 	})
 	return volatile.ReplaceAllString(evidence, "")
 }
 
-// compared splits a marked check into what must stay the same as the time before, and facts that
-// count only when new: the addresses of a name and the dates of certificates, which rotate.
-func compared(c Check) (state string, facts []string) {
-	one := func(address string, status Status, evidence string) string {
+// view is what of one marked check is compared between rounds.
+type view struct {
+	state     string            // must stay the same as the time before
+	addresses map[string]string // so must the outcome of an address that was there the time before
+	facts     []string          // count only when new: a name's addresses and certificate dates, which rotate
+}
+
+func compared(c Check) view {
+	v := view{addresses: map[string]string{}}
+	one := func(status Status, evidence string) string {
 		evidence = steady(evidence)
-		switch {
-		case status != OK:
-			// Which address is failing is part of the change.
-			evidence = address + " " + evidence
-		case c.Name == "tls":
-			facts = append(facts, dates.FindAllString(evidence, -1)...)
+		if c.Name == "tls" {
+			v.facts = append(v.facts, dates.FindAllString(evidence, -1)...)
 			evidence = dates.ReplaceAllString(evidence, "DATE")
 		}
 		return string(status) + " " + evidence
 	}
 
+	status := c.Status
+	// A clock that is out is not a change, though it turns a good answer into a warning.
+	if c.Name == "http" && status == Warn && strings.Contains(c.Evidence, "; the clocks differ by ") &&
+		!strings.HasPrefix(c.Evidence, "4") {
+		status = OK
+	}
 	var states []string
 	switch {
-	case c.Name == "dns" && c.Status == OK:
-		for _, m := range marked.FindAllStringSubmatch(c.Evidence, -1) {
+	case c.Name == "dns" && status == OK:
+		// Only the answer: the resolver's own address comes after it.
+		answer, _, _ := strings.Cut(c.Evidence, " (")
+		for _, m := range marked.FindAllStringSubmatch(answer, -1) {
 			if rune(m[1][0]) == markAddr {
-				facts = append(facts, m[2])
+				v.facts = append(v.facts, m[2])
 			}
 		}
-		states = []string{string(OK)}
 	case len(c.Details) == 0:
-		states = []string{one("", c.Status, c.Evidence)}
+		states = []string{one(status, c.Evidence)}
 	default:
+		// Which addresses there are can rotate, so only the set of outcomes is in the state.
 		for _, d := range c.Details {
-			states = append(states, one(d.Address, d.Status, d.Evidence))
+			outcome := one(d.Status, d.Evidence)
+			states = append(states, outcome)
+			v.addresses[d.Address] = outcome
 		}
 		slices.Sort(states)
 		states = slices.Compact(states)
 	}
-	return string(c.Status) + "|" + strings.Join(states, "|"), facts
+	v.state = string(status) + "|" + strings.Join(states, "|")
+	return v
 }
 
 type last struct {
-	state string
-	was   Was // as printed
-	seen  map[string]bool
+	view
+	was  Was // as printed
+	seen map[string]bool
 }
 
 type watcher struct {
@@ -276,13 +298,17 @@ func (w *watcher) add(at time.Time, r Result) []Event {
 		if prev != nil && c.Status == Skip {
 			continue
 		}
-		state, facts := compared(c)
+		v := compared(c)
 		if prev == nil {
 			prev = &last{seen: map[string]bool{}}
 			w.checks[c.Name] = prev
 		}
-		changed := state != prev.state
-		for _, f := range facts {
+		changed := v.state != prev.state
+		for a, outcome := range v.addresses {
+			before, there := prev.addresses[a]
+			changed = changed || there && before != outcome
+		}
+		for _, f := range v.facts {
 			changed = changed || !prev.seen[f]
 			prev.seen[f] = true
 		}
@@ -299,7 +325,7 @@ func (w *watcher) add(at time.Time, r Result) []Event {
 				w.changes++
 			}
 		}
-		prev.state, prev.was = state, Was{now.Status, now.Evidence}
+		prev.view, prev.was = v, Was{now.Status, now.Evidence}
 	}
 	return events
 }
@@ -312,8 +338,8 @@ type WatchOptions struct {
 	Redact            bool
 }
 
-// Watch runs a round every interval until ctx ends, and reports whether anything ever failed.
-// A round that ctx cuts short is thrown away.
+// Watch runs a round every interval until ctx ends, and reports whether anything ever failed, or no
+// round finished. A round that ctx cuts short is thrown away.
 func Watch(ctx context.Context, t Target, o WatchOptions, env Env, emit func(Event)) (failed bool) {
 	w := newWatcher(t, o.Redact)
 	began := env.Now()
@@ -345,5 +371,5 @@ func Watch(ctx context.Context, t Target, o WatchOptions, env Env, emit func(Eve
 	end := env.Now()
 	emit(Event{Schema: 1, Time: stamp(end), Event: "stop", Elapsed: end.Sub(began).Round(time.Second).String(),
 		Rounds: &w.rounds, Changes: &w.changes})
-	return w.failed
+	return w.failed || w.rounds == 0
 }

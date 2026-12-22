@@ -393,3 +393,105 @@ func TestAskDNS(t *testing.T) {
 		t.Errorf("closed port: %v", err)
 	}
 }
+
+// Rotating addresses that fail in the same way are not a change; the same address changing is.
+func TestWatcherRotatingFailures(t *testing.T) {
+	noV6 := func(addrs ...string) Env {
+		env := watchEnv(addrs...)
+		env.Route = func(_ context.Context, a netip.Addr) (Route, error) {
+			if a.Is6() {
+				return Route{}, errors.New("network is unreachable")
+			}
+			return Route{Gateway: "192.168.7.1", Dev: "eth0"}, nil
+		}
+		return env
+	}
+	a, b := noV6("192.0.2.1", "2001:db8::1"), noV6("192.0.2.1", "2001:db8::2")
+	got := watched(t, "nas", false, a, b, a, b)
+	if strings.Contains(got[1]+got[2], "route") || strings.Contains(got[0], "route") {
+		t.Errorf("rotating failures logged: %q", got)
+	}
+}
+
+// states feeds marked checks to a watcher and returns how many change events each round after the first gave.
+func states(rounds ...Check) (n []int) {
+	w := newWatcher(Target{Host: "nas"}, false)
+	for i, c := range rounds {
+		events := w.add(testNow, Result{Checks: []Check{c}, marked: []Check{c}})
+		if i > 0 {
+			n = append(n, len(events))
+		}
+	}
+	return n
+}
+
+func TestWatcherWhatCounts(t *testing.T) {
+	tls := func(days, date string) Check {
+		return Check{Name: "tls", Status: Warn, Details: []Detail{{Address: "192.0.2.1", Status: Warn,
+			Evidence: "certificate expires in " + days + " days (" + date + ")"}}}
+	}
+	if got := states(tls("5", "2026-12-27"), tls("4", "2026-12-28"), tls("4", "2026-12-27")); got[0] != 1 || got[1] != 0 {
+		t.Errorf("warn dates: %v", got)
+	}
+
+	dns := func(addr string) Check {
+		return Check{Name: "dns", Status: OK, Evidence: "nas -> " + mark(markAddr, addr) + " (resolver " + mark(markAddr, "192.168.7.1") + ")"}
+	}
+	if got := states(dns("192.0.2.1"), dns("192.168.7.1")); got[0] != 1 {
+		t.Errorf("a name answering with the resolver's address: %v", got)
+	}
+
+	tcp := func(text string) Check {
+		return Check{Name: "tcp", Status: Fail, Evidence: "port 443 failed: " + mark(markError, text)}
+	}
+	if got := states(tcp("read: EOF"), tcp("remote error: tls: handshake failure")); got[0] != 1 {
+		t.Errorf("error kinds: %v", got)
+	}
+
+	http := func(status Status, evidence string) Check {
+		return Check{Name: "http", Status: status, Evidence: evidence}
+	}
+	if got := states(http(OK, "200 in 5 ms"), http(Warn, "200 in 5 ms; the clocks differ by 5m1s"), http(OK, "200 in 5 ms")); got[0] != 0 || got[1] != 0 {
+		t.Errorf("clock difference: %v", got)
+	}
+	if got := states(http(OK, "200 in 5 ms"), http(Warn, "404 in 5 ms; the clocks differ by 5m1s")); got[0] != 1 {
+		t.Errorf("status with clock difference: %v", got)
+	}
+}
+
+func TestWriteEventFailingAddresses(t *testing.T) {
+	var out strings.Builder
+	WriteEvent(&out, Event{Event: "change", Time: "T", Check: "tcp", Status: Warn, Evidence: "1 of 2 addresses failed; x",
+		Details: []Detail{{Address: "192.0.2.1", Status: OK, Evidence: "port 443 open"}, {Address: "192.0.2.3", Status: Fail, Evidence: "port 443 refused"}}})
+	shows(t, out.String(), "FAIL  192.0.2.3  port 443 refused")
+	hides(t, out.String(), "192.0.2.1")
+}
+
+func TestWatchNoRoundIsNotSuccess(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	parsed, _ := ParseTarget("nas")
+	if !Watch(ctx, parsed, WatchOptions{Interval: time.Second, Timeout: time.Second}, watchEnv("192.0.2.1"), func(Event) {}) {
+		t.Error("nothing was checked, so it must not report success")
+	}
+}
+
+func TestAskDNSCancelled(t *testing.T) {
+	silent := dnsServer(t, func([]byte) []byte { return nil })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	time.AfterFunc(50*time.Millisecond, cancel)
+	began := time.Now()
+	if err := askDNS(ctx, silent); err == nil || time.Since(began) > 2*time.Second {
+		t.Errorf("after %s: %v", time.Since(began), err)
+	}
+}
+
+func TestParseDefaultRoutesNotAWayOut(t *testing.T) {
+	got, err := parseDefaultRoutes([]byte(`[{"type":"unreachable","dst":"default","dev":"lo"},
+		{"type":"blackhole","dst":"default"},
+		{"dst":"default","via":{"family":"inet6","host":"fe80::2"},"dev":"eth0"}]`))
+	if err != nil || len(got) != 1 || got[0].Gateway != "fe80::2%eth0" {
+		t.Errorf("got %+v %v", got, err)
+	}
+}

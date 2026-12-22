@@ -85,7 +85,7 @@ Watched 4m12s, 25 rounds, 1 change.
 - `--json` prints one object per line: `schema`, `time`, `event` (`start`, `state`, `change`, `stop`), then
   `check`, `status`, `evidence`, `details` and, for a change, `was`; `stop` has `rounds` and `changes`.
 - `--redact` keeps one placeholder per value for the whole run. Times are kept.
-- Exit code: `0` nothing ever failed, `1` something failed in some round, `2` wrong usage.
+- Exit code: `0` nothing ever failed, `1` something failed in some round or no round finished, `2` wrong usage.
 - **The gateway is the container's.** On Docker's default network that is Docker's own bridge, not your router:
   use `--network host` on Linux. Docker Desktop shows only its Linux VM, and nothing here sees a Windows or
   macOS network adapter.

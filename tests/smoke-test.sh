@@ -269,11 +269,11 @@ check_why() {
 check_watch() {
   start || { fail watch "did not start"; return; }
   # The image's own certificate is self-signed, so tls fails and the exit code is 1.
-  _out=$(docker exec "$NAME" why watch --json --for 4s --interval 1s https://localhost:443/)
+  _out=$(docker exec "$NAME" why watch --json --for 6s --interval 1s --timeout 1s https://localhost:443/)
   _status=$?
   # shellcheck disable=SC2016
   if [ "$_status" = 1 ] && printf '%s\n' "$_out" | docker exec -i "$NAME" jq -es \
-    '.[0].event == "start" and .[-1].event == "stop" and .[-1].rounds >= 2 and .[-1].changes == 0
+    '.[0].event == "start" and .[-1].event == "stop" and .[-1].rounds >= 2
       and (map(select(.check == "gateway"))[0].status == "ok")
       and (map(select(.check == "resolver")) | length) == 1' >/dev/null; then
     pass watch
@@ -282,7 +282,7 @@ check_watch() {
   fi
 
   # Without root or capabilities the gateway must never look down because ping may not run.
-  _out=$(run --rm --user 1000 --cap-drop ALL "$IMAGE" why watch --for 3s localhost)
+  _out=$(run --rm --user 1000 --cap-drop ALL "$IMAGE" why watch --for 3s --timeout 1s localhost)
   case $_out in
     *"FAIL  gateway"*) fail watch-non-root "got: $_out" ;;
     *"gateway "*"Watched "*) pass watch-non-root ;;

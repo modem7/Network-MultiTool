@@ -65,7 +65,8 @@ With `--json`, one object per line: `schema`, `time`, `event` (`start`, `state`,
 `state` and `change` carry `check`, `status`, `evidence` and `details`, and `change` carries `was`
 (`status`, `evidence`); `stop` carries `rounds` and `changes`.
 
-Exit code: `0` nothing ever failed, `1` something failed in some round, `2` wrong usage.
+Exit code: `0` nothing ever failed, `1` something failed in some round or no round finished, `2` wrong
+usage.
 
 ## Redaction
 

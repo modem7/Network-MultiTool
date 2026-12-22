@@ -21,24 +21,35 @@ var errNoPing = errors.New("ping could not be made")
 type hop struct {
 	Gateway string `json:"gateway"`
 	Dev     string `json:"dev"`
+	Via     struct {
+		Host string `json:"host"`
+	} `json:"via"` // a gateway of the other address family
 }
 
 // parseDefaultRoutes reads "ip -j route show default", each way out once.
 func parseDefaultRoutes(out []byte) ([]Route, error) {
 	var routes []struct {
 		hop
-		Nexthops []hop `json:"nexthops"`
+		Type     string `json:"type"`
+		Nexthops []hop  `json:"nexthops"`
 	}
 	if err := json.Unmarshal(out, &routes); err != nil {
 		return nil, fmt.Errorf("unexpected output from ip: %w", err)
 	}
 	var found []Route
 	for _, r := range routes {
+		// "unreachable default" and the like are not a way out.
+		if r.Type != "" && r.Type != "unicast" {
+			continue
+		}
 		hops := r.Nexthops
 		if len(hops) == 0 {
 			hops = []hop{r.hop}
 		}
 		for _, h := range hops {
+			if h.Gateway == "" {
+				h.Gateway = h.Via.Host
+			}
 			// A link-local gateway can only be reached through its own device.
 			if a, err := netip.ParseAddr(h.Gateway); err == nil && a.IsLinkLocalUnicast() {
 				h.Gateway = a.WithZone(h.Dev).String()
@@ -114,6 +125,8 @@ func askDNS(ctx context.Context, server string) error {
 		return err
 	}
 	defer conn.Close()
+	// Stopping must not wait for a silent server.
+	defer context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })()
 	deadline, ok := ctx.Deadline()
 	if !ok {
 		deadline = time.Now().Add(5 * time.Second)
@@ -126,6 +139,9 @@ func askDNS(ctx context.Context, server string) error {
 	half := time.Until(deadline) / 2
 	for try := 1; ; try++ {
 		conn.SetDeadline(deadline.Add(time.Duration(try-2) * half))
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
 		if _, err = conn.Write(query); err == nil {
 			for {
 				var n int
@@ -138,7 +154,7 @@ func askDNS(ctx context.Context, server string) error {
 			}
 		}
 		var netErr net.Error
-		if try == 2 || !errors.As(err, &netErr) || !netErr.Timeout() {
+		if try == 2 || ctx.Err() == context.Canceled || !errors.As(err, &netErr) || !netErr.Timeout() {
 			return err
 		}
 	}
