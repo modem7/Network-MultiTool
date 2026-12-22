@@ -38,6 +38,14 @@ The owner chose polling.
 - Exit code: 0 no failure; 1 the interface was down at the start or went down while watched; 2 wrong
   usage, including an unknown or invalid interface name.
 
+## Bridges, bonds and VLANs
+
+A bridge or VLAN can stay up while the cable beneath it drops. With no `INTERFACE`, if the default
+route's interface is one of these (or a bond), `why link` follows `SYS/lower_*` down to the physical
+adapter and watches that, with a note saying so. Virtual ports of a bridge are ignored. If there is
+more than one physical adapter underneath, it is an error that lists them, to pick one. A name given
+by hand is watched as given, with a note naming the adapters beneath it.
+
 ## Where values come from
 
 All are readable with no capabilities. `SYS` is `/sys/class/net/INTERFACE`.
@@ -45,7 +53,7 @@ All are readable with no capabilities. `SYS` is `/sys/class/net/INTERFACE`.
 | Value | Source |
 |---|---|
 | State | `SYS/operstate`, `SYS/carrier` |
-| Changes and drops since boot | `SYS/carrier_changes`, `SYS/carrier_down_count` |
+| Changes and drops since the adapter was set up | `SYS/carrier_changes`, `SYS/carrier_down_count` |
 | Speed, duplex, MTU, MAC address | `SYS/speed`, `SYS/duplex`, `SYS/mtu`, `SYS/address` |
 | Error counters | `SYS/statistics/`: `rx_errors`, `tx_errors`, `rx_crc_errors`, `rx_frame_errors`, `tx_carrier_errors`, `collisions`, `rx_dropped`, `tx_dropped` |
 | Driver | the target of `SYS/device/driver` |
@@ -65,14 +73,16 @@ Same shape as `why`: one line per check, then a verdict.
 
     ok    link     eth0, r8169, MAC aa:bb:cc:dd:ee:ff, MTU 1500
     ok    state    up, 1000 Mb/s full duplex, autonegotiation on
-    warn  changes  9 drops since boot
+    ok    changes  9 drops since the adapter was set up
     warn  errors   rx_crc_errors 1204
     warn  power    EEE on and active; runtime power management auto
-    Verdict: up, but it has dropped 9 times since boot and counts CRC errors: try another cable and port first.
+    Verdict: up, but it counts CRC errors: try another cable and port first.
 
 - `link` fails only for an interface that cannot be read.
 - `state`: `fail` when down; `warn` for half duplex, or a speed below the fastest both ends offer.
-- `changes`: `warn` when there has been more than one drop since boot (one is normal at boot).
+- `changes`: information only at the start. The count includes ordinary losses (suspend, a pulled
+  cable, `ip link set down`) and restarts on a driver reload or USB reset. It becomes `fail` once a
+  drop is seen while watching.
 - `errors`: `warn` when any counter is above zero except the two `dropped`, which are shown only.
 - `power`: `warn` when EEE is active, runtime power management is `auto`, or PCIe L1 is on.
 
@@ -80,6 +90,12 @@ Notes (`note` lines) say when the interface looks like a container's own virtual
 `--network host`), and when the kernel is Docker Desktop's or WSL's (not your computer's adapter).
 
 ## Watching
+
+A drop is a rise in the drop count, the state leaving up, or the interface disappearing; one event
+seen more than one of these ways counts once. So a USB reset, which zeroes the counts, still counts.
+
+The first report and its verdict are printed before watching. At the end the checks are worked out
+again from everything seen, and the summary ends with a second verdict.
 
 Each second it reads the state, counts, speed, duplex and counters. It prints a line when the change
 count rises, or the state, speed or duplex differ:
@@ -95,7 +111,7 @@ the container (UTC unless `TZ` is set), and the line that starts watching names 
 
 ## JSON
 
-One object, printed at the end: `schema` (1), `interface`, `verdict`, `notes`, `checks` (as `why`),
+One object, printed at the end: `schema` (1), `interface`, `verdict`, `notes`, `checks` (as `why`, as they stand at the end),
 `watched_seconds`, `drops` and `events` (`time` in RFC 3339, `state`, `speed_mbps`, `duplex`,
 `drops`, `evidence`). With `--for 0`, `events` is empty. While watching with `--json`, nothing else
 goes to standard output.
