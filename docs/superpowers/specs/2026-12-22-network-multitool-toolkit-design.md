@@ -37,12 +37,15 @@ both use, and that gives a reason to pick this image.
 
 ## The `full` image
 
-- A third Dockerfile target, `FROM extra`. Same entrypoint, command, ports and web page.
+- A third Dockerfile target, `FROM extra`. Same entrypoint, command, ports and web page. One addition to
+  the entrypoint: when the command is `why`, it runs it straight away and prints nothing first, so that
+  `--json` and MCP output are clean. `minimal` and `extra` have no `why` and behave as before.
 - Adds: `nftables iptables conntrack-tools iftop ipset wireguard-tools-wg iputils-arping
   iputils-tracepath ndisc6 chrony nethogs arp-scan mdns-scan fping websocat dhcping avahi-tools strace
   ldns-tools httpie lsof ngrep nmap-nping step-cli openldap-clients mosquitto-clients`. The builder
   checks the licences marked "custom" (`lsof`, `ngrep`, `nmap-nping`) and drops any that may not be
-  redistributed.
+  redistributed. A package missing on any one platform is left out of all of them and noted in the
+  README.
 - Also holds the `why` binary.
 - Tags: `X.Y.Z-full`, `X.Y-full`, `X-full` and `full`. `latest` does not move to it.
 - Some tools need `NET_RAW`, `NET_ADMIN` or host networking. The README lists which.
@@ -64,7 +67,14 @@ depends on a failed one is `skip`.
 | `route` | Source address, interface and gateway for the address | all |
 | `tcp` | Connect to the port on each address: open, refused or timed out | a port is known |
 | `tls` | Handshake, chain, expiry (warn under 14 days), name match | `https`, port 443, or `tls://` |
-| `http` | Status, redirect location, time taken; warns on clock skew against `Date` | `http`, `https` |
+| `http` | One `GET`, body discarded: status, redirect location, time taken; warns on clock skew against `Date` | `http`, `https` |
+
+Redirects are reported, not followed. When a name has several addresses, each is tested and listed. If
+only some fail, the check is `warn` and later checks use the first that works. A `warn` does not change
+the exit code, but the verdict names it.
+
+A bad certificate fails `tls`, but `http` still runs without verification and says so, so that one fault
+does not hide another.
 
 With a bare host, `why` stops after `route` and says that no port was given. It does not ping, so it
 needs no capabilities and works as a non-root user.
@@ -78,7 +88,7 @@ ok    dns    nas.home.lan -> 192.168.1.20 (resolver 192.168.1.1)
 ok    route  via 172.17.0.1 dev eth0
 ok    tcp    192.168.1.20:443 open
 FAIL  tls    certificate expired on 2026-12-19
-skip  http
+ok    http   200 in 41 ms (certificate not verified)
 Verdict: the certificate has expired.
 ```
 
@@ -95,10 +105,16 @@ Verdict: the certificate has expired.
   `docker exec -i` or `kubectl exec -i`, or `docker run -i IMAGE why mcp`. It opens no network port.
 - One tool per check, plus one that runs them all. Arguments are typed and validated. No tool takes a
   command, a file path or extra flags.
-- Cloud metadata and link-local addresses are refused, for the command and the MCP server alike,
-  including when a name resolves to one or an HTTP redirect points at one. The address checked is the
-  address connected to.
-- `WHY_ALLOW`, if set, is a list of names, suffixes and CIDR ranges; agents may only test those.
+- **What this protects.** The limits hold when the MCP server is the agent's only way in, started by a
+  command a person wrote into the client's configuration. An agent that can itself run `docker` or
+  `kubectl` can bypass them; the README says so.
+- Agents are always refused link-local addresses and cloud metadata addresses, including
+  `fd00:ec2::254`, `100.100.100.200`, `168.63.129.16` and their IPv4-mapped and NAT64 forms. The address
+  checked is the address connected to. The plain command is not restricted: a person with a shell could
+  reach them anyway, and may need to diagnose them.
+- `WHY_ALLOW` is a list of names, suffixes and CIDR ranges. A name target must match a name or suffix,
+  and is only looked up if it does; an address target must fall in a CIDR range.
+- MCP targets may not carry credentials or a query string.
 - Text that comes from the target (certificate names, headers, redirects) is shortened, has control
   characters removed and is returned in a field marked as untrusted.
 - Each call has a time limit.
@@ -116,8 +132,8 @@ Each step is a release on its own and leaves a working image.
 
 - The binary is built in a `golang` Alpine stage, pinned by digest, cross-compiled for each platform.
   Its source is in `cmd/why/` and `internal/`. Renovate keeps Go and modules current.
-- Unit tests use local listeners: refused port, expired certificate, wrong name, redirect to a
-  refused address. They need no internet.
+- Unit tests use local listeners: refused port, expired certificate, wrong name, a refused
+  address, a name outside `WHY_ALLOW`. They need no internet.
 - The smoke test gains a `full` variant. CI runs the Go tests, builds and scans `full`, and checks
   arm/v7 under emulation.
 - `release.sh` and `release.yml` handle the third variant. A scan failure in `full` blocks the whole
