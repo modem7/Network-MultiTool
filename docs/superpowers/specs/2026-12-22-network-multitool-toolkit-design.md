@@ -112,8 +112,10 @@ Verdict: the certificate has expired.
   `fd00:ec2::254`, `100.100.100.200`, `168.63.129.16` and their IPv4-mapped and NAT64 forms. The address
   checked is the address connected to. The plain command is not restricted: a person with a shell could
   reach them anyway, and may need to diagnose them.
-- `WHY_ALLOW` is a list of names, suffixes and CIDR ranges. A name target must match a name or suffix,
-  and is only looked up if it does; an address target must fall in a CIDR range.
+- **Agents can test nothing until `WHY_ALLOW` is set** (owner's decision). It is a list of names,
+  suffixes and CIDR ranges. A name target must match a name or suffix, and is only looked up if it
+  does; an address target must fall in a CIDR range. `WHY_ALLOW=*` allows any target, still refusing
+  the addresses above. A refused call says why and how to set the list.
 - MCP targets may not carry credentials or a query string.
 - Text that comes from the target (certificate names, headers, redirects) is shortened, has control
   characters removed and is returned in a field marked as untrusted.
