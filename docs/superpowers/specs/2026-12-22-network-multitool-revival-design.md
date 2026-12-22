@@ -4,14 +4,14 @@ Date: 22 December 2026. Tracked in modem7/homelab#84, item 2 (with item 7, the h
 
 ## Intent
 
-`modem7/network-multitool` has about 483,000 Docker Hub pulls and is still pulled daily, but it was last built in November 2022 on Alpine 3.17. Bring it back as an image that stays patched without hand work and that users can verify.
+`modem7/network-multitool` has about 483,000 Docker Hub pulls and is still pulled daily, but it was last built in November 2022 on Alpine 3.17. Bring it back as an image that is easy to keep patched and that users can verify. The owner decided that nothing publishes without a release they tag.
 
-Upstream (`wbitt/Network-MultiTool`) is maintained and publishes by hand, with no dependency bot. This image differs by patching itself, signing what it publishes and keeping the old tag names working.
+Upstream (`wbitt/Network-MultiTool`) is maintained and publishes by hand, with no dependency bot. This image differs by having Renovate keep its pins current, signing what it publishes and keeping the old tag names working.
 
 ## Goals
 
 - A current multi-arch image under the existing tags, with unchanged ports, settings and behaviour.
-- Automatic patching: Renovate for pins, a weekly rebuild for package fixes.
+- Low-effort patching: Renovate for pins, and each release picks up current package fixes.
 - Signed images with SBOM and provenance, tested and scanned in CI.
 - A repo that meets the `modem7/DefaultRepo` standard, with accurate docs.
 
@@ -74,12 +74,12 @@ Before the first publish, the 2022 images are retagged on Docker Hub as `1.0.0` 
 
 - **On pull request and push to `master`:** ShellCheck, Hadolint, actionlint; build both targets; smoke test on amd64 and arm64 runners; arm/v7 build and a start-up check under QEMU; Trivy vulnerability scan (reports, does not fail).
 - **On git tag `vX.Y.Z`:** the same tests, then build all platforms and push with SBOM and provenance, sign with cosign (keyless, GitHub OIDC), update the Docker Hub description from the README. Trivy fails the release on a fixable critical or high finding.
-- **Weekly (proposed, awaiting the owner):** build `master` without cache, test, scan, then publish the moving tags only. A release tag such as `2.0.0` is never overwritten.
+- **No scheduled publishing.** A release tag such as `2.0.0` is never overwritten; a newer release moves the moving tags.
 - **Publish order:** build once, push by digest, test those digests, sign in each registry, apply tags last. A failure before tagging changes no tag. Tagging is not atomic across tags or registries; re-running the job repairs it.
-- **Signatures:** releases are signed as the tag ref and weekly builds as `master`; the README's verify command accepts both.
+- **Signatures:** images are signed as the release tag ref; the README gives the verify command.
 - Actions pinned by commit SHA. Secret scanning is off in Trivy because of the test certificate key.
 
-Publishing only happens from the release and weekly workflows, and only in `modem7/Network-MultiTool`.
+Publishing only happens from the release workflow and the one-off retag, and only in `modem7/Network-MultiTool`.
 
 ## Tests
 
@@ -91,7 +91,7 @@ Local testing is limited: this PC has no Docker, and the worker offers `docker b
 
 - Apply the `DefaultRepo` baseline, keeping what is repo-specific.
 - `.github/settings.yml`: `_extends: .github`, fixed topic typo (`mutitool`).
-- `renovate.json`: `github>modem7/renovate-config` plus `"forkProcessing": "enabled"`, because Renovate skips forks by default. Digest and patch updates automerge once CI passes (proposed, awaiting the owner).
+- `renovate.json`: `github>modem7/renovate-config` plus `"forkProcessing": "enabled"`, because Renovate skips forks by default. Digest and patch updates automerge once CI passes; merging publishes nothing.
 - `LICENSE`: keep `Copyright (c) 2019 Praqma`, add `Copyright (c) 2026 modem7`.
 - `README.md`: rewritten (what it is, tags, tools, usage, Kubernetes, verifying signatures, upgrading from the 2022 image, credits to Praqma and WBITT).
 - Add `kubernetes/multitool-daemonset.yaml`, adapted from upstream.
@@ -102,11 +102,10 @@ Local testing is limited: this PC has no Docker, and the worker offers `docker b
 ## What the owner does or approves
 
 1. Approve unarchiving the repo.
-2. Enable Actions and scheduled workflows (GitHub disables them on forks).
+2. Enable Actions (GitHub disables them on forks).
 3. Add the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets (the token needs read, write and delete scope to update the description), and make the GHCR package public after the first push.
-4. Approve the merge, the `1.0.0` retag, the `v2.0.0` tag and, by approving this design, the unattended weekly publish.
-
-GitHub disables scheduled workflows in a public repo after 60 days without repository activity. The weekly job re-enables its own workflow to reset that; the builder checks this works, and the README states the limit either way.
+4. Approve the merge, the `1.0.0` retag and the `v2.0.0` tag.
+5. Tag a new release when package or base updates are worth publishing.
 
 ## Done when
 
