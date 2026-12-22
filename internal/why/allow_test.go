@@ -57,7 +57,8 @@ func TestEmptyAllow(t *testing.T) {
 func TestRefused(t *testing.T) {
 	for _, s := range []string{"169.254.169.254", "169.254.170.2", "fe80::1", "fe80::1%eth0", "fd00:ec2::254", "fd20:ce::254",
 		"100.100.100.200", "168.63.129.16", "192.0.0.192", "0.0.0.0", "::", "224.0.0.1", "ff02::1",
-		"::ffff:169.254.169.254", "64:ff9b::a9fe:a9fe", "64:ff9b:1::a9fe:a9fe"} {
+		"::ffff:169.254.169.254", "64:ff9b::a9fe:a9fe", "64:ff9b:1::a9fe:a9fe",
+		"fd00:ec2::23", "64:ff9b:1:a9fe:a9:fe00::", "64:ff9b:1:a9:fea9:fe00::", "64:ff9b:1::808:808"} {
 		if !Refused(netip.MustParseAddr(s)) {
 			t.Errorf("%s was not refused", s)
 		}

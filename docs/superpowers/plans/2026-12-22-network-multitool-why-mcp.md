@@ -28,6 +28,7 @@
 - A whole call is limited to 60 seconds, and at most 4 run at once.
 - `WHY_ALLOW` entries are separated by commas or spaces. `nas` or `nas.home.lan` is exactly that name. `.home.lan` or `*.home.lan` is any name below `home.lan`, not `home.lan` itself. `10.0.0.0/8` is a range and a bare address is that one address. An entry that is none of these stops `why mcp` with exit 2: a mistake must not be read as less, or more, than was meant.
 - Also always refused: unspecified and multicast addresses, `fd20:ce::254` and `192.0.0.192` (other clouds' metadata).
+- `fd00:ec2::/32` and the local NAT64 range `64:ff9b:1::/48` are refused whole. A network's own NAT64 prefix cannot be recognised; the README says so.
 - Untrusted marking is by field name in the MCP output only: `untrusted_verdict`, `untrusted_evidence`. Status, check names and addresses are ours. CLI output does not change.
 - A host named `mcp` is still tested with `why mcp:443` or `why mcp.`.
 

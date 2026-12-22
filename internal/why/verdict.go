@@ -15,6 +15,9 @@ func verdict(r Result, t Target) string {
 			}
 			return "The lookup failed. Likely: the DNS server is down or cannot be reached from here."
 		case "route":
+			if strings.HasPrefix(c.Evidence, "refused:") {
+				return "Not tested: the target is an address that is never tested for an agent."
+			}
 			return "No route to the address. Likely: no default gateway, or no IPv6 on this network."
 		case "tcp":
 			switch {

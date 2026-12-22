@@ -21,6 +21,9 @@ type Env struct {
 	Roots     *x509.CertPool  // nil means the system's
 	Now       func() time.Time
 	Getenv    func(string) string
+
+	Refuse func(netip.Addr) bool // addresses that must not be reached; nil refuses none
+	Until  string                // the last check to run: dns, route, tcp, tls or http; "" is all
 }
 
 // SystemEnv is the real thing.

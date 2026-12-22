@@ -33,6 +33,12 @@ func run(ctx context.Context, r *Result, t Target, timeout time.Duration, env En
 		}
 	}
 
+	if env.Until == "dns" || env.Until == "route" {
+		later = nil
+	} else if i := slices.Index(later, env.Until); i >= 0 {
+		later = later[:i+1]
+	}
+
 	var addrs []netip.Addr
 	if a, err := netip.ParseAddr(t.Host); err == nil {
 		addrs = []netip.Addr{a.Unmap()}
@@ -40,10 +46,26 @@ func run(ctx context.Context, r *Result, t Target, timeout time.Duration, env En
 		var dns Check
 		dns, addrs = checkDNS(ctx, t.Host, timeout, env)
 		r.Checks = append(r.Checks, dns)
+		if env.Until == "dns" {
+			return
+		}
 		if dns.Status == Fail {
 			skip(r, append([]string{"route"}, later...), "no address to test")
 			return
 		}
+	}
+
+	// Every later step connects only to what is left here.
+	refused := len(addrs)
+	if env.Refuse != nil {
+		addrs = slices.DeleteFunc(slices.Clone(addrs), env.Refuse)
+	}
+	refused -= len(addrs)
+	if refused > 0 && len(addrs) == 0 {
+		r.Checks = append(r.Checks, Check{Name: "route", Status: Fail, Details: []Detail{},
+			Evidence: "refused: a link-local, metadata or other address that is never tested here"})
+		skip(r, later, "refused")
+		return
 	}
 
 	dropped := max(len(addrs)-maxAddresses, 0)
@@ -52,12 +74,15 @@ func run(ctx context.Context, r *Result, t Target, timeout time.Duration, env En
 	if dropped > 0 {
 		route.Evidence += fmt.Sprintf("; %d more addresses not tested", dropped)
 	}
+	if refused > 0 {
+		route.Evidence += fmt.Sprintf("; %d refused", refused)
+	}
 	r.Checks = append(r.Checks, route)
 	if len(routed) == 0 {
 		skip(r, later, "no route")
 		return
 	}
-	if t.Port == 0 {
+	if len(later) == 0 {
 		return
 	}
 

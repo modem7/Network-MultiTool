@@ -90,17 +90,24 @@ func (a Allow) Host(host string) error {
 
 // metadata holds the addresses, beyond link-local ones, where clouds serve credentials.
 var metadata = []netip.Addr{
-	netip.MustParseAddr("fd00:ec2::254"), netip.MustParseAddr("fd20:ce::254"), netip.MustParseAddr("100.100.100.200"),
+	netip.MustParseAddr("fd20:ce::254"), netip.MustParseAddr("100.100.100.200"),
 	netip.MustParseAddr("168.63.129.16"), netip.MustParseAddr("192.0.0.192"),
 }
 
-// The NAT64 prefixes, whose last four bytes are an IPv4 address.
-var nat64 = []netip.Prefix{netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("64:ff9b:1::/48")}
+// refusedRanges are refused whole. fd00:ec2::/32 is AWS's instance services (metadata, pod identity, DNS, time).
+// 64:ff9b:1::/48 is local NAT64, which can carry an IPv4 address at several positions, so none of it is trusted.
+var refusedRanges = []netip.Prefix{netip.MustParsePrefix("fd00:ec2::/32"), netip.MustParsePrefix("64:ff9b:1::/48")}
+
+// The well-known NAT64 prefix, whose last four bytes are an IPv4 address.
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")
 
 // Refused reports an address an agent may never reach.
 func Refused(a netip.Addr) bool {
 	a = a.WithZone("").Unmap()
-	if slices.ContainsFunc(nat64, func(p netip.Prefix) bool { return p.Contains(a) }) {
+	if slices.ContainsFunc(refusedRanges, func(p netip.Prefix) bool { return p.Contains(a) }) {
+		return true
+	}
+	if nat64.Contains(a) {
 		b := a.As16()
 		a = netip.AddrFrom4([4]byte(b[12:]))
 	}
