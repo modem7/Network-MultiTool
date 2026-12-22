@@ -1,53 +1,52 @@
 #!/bin/sh
-
-
-# If the html directory is mounted, it means user has mounted some content in it.
-# In that case, we must not over-write the index.html file.
+# Check the ports, write the web page, apply the ports, then run the command.
+# A problem writing a file is a warning: the command must still run.
+set -u
 
 WEB_ROOT=/usr/share/nginx/html
-MOUNT_CHECK=$(mount | grep ${WEB_ROOT})
-HOSTNAME=$(hostname)
+NGINX_CONF=/etc/nginx/nginx.conf
+# Kubernetes sets these to tcp://... for a Service named "http" or "https".
+case ${HTTP_PORT:-} in tcp://*) HTTP_PORT="" ;; esac
+case ${HTTPS_PORT:-} in tcp://*) HTTPS_PORT="" ;; esac
+http=${HTTP_PORT:-80}
+https=${HTTPS_PORT:-443}
 
-if [ -z "${MOUNT_CHECK}" ] ; then
-  echo "The directory ${WEB_ROOT} is not mounted."
-  echo "Therefore, over-writing the default index.html file with some useful information:"
+valid_port() {
+  case $2 in
+    '' | 0* | *[!0-9]*) ;;
+    *) [ "${#2}" -le 5 ] && [ "$2" -le 65535 ] && return 0 ;;
+  esac
+  echo "Invalid $1: '$2' (use a number from 1 to 65535, without a leading zero)" >&2
+  exit 1
+}
 
-  # CONTAINER_IP=$(ip addr show eth0 | grep -w inet| awk '{print $2}')
-  # Note:
-  #   CONTAINER IP cannot always be on device 'eth0'. 
-  #     It could be something else too, as pointed by @arnaudveron .
-  #   The 'ip -j route' shows JSON output, 
-  #     and always shows the default route as the first entry.
-  #     It also shows the correct device name as 'prefsrc', with correct IP address. 
-  CONTAINER_IP=$(ip -j route get 1 | jq -r '.[0] .prefsrc')
-
-  # Reduced the information in just one line. It overwrites the default text.
-  echo -e "WBITT Network MultiTool (with NGINX) - ${HOSTNAME} - ${CONTAINER_IP} - HTTP: ${HTTP_PORT:-80} , HTTPS: ${HTTPS_PORT:-443} . (Formerly praqma/network-multitool)" | tee  ${WEB_ROOT}/index.html 
-else
-  echo "The directory ${WEB_ROOT} is a volume mount."
-  echo "Therefore, will not over-write index.html"
-  echo "Only logging the container characteristics:"
-  echo -e "WBITT Network MultiTool (with NGINX) - ${HOSTNAME} - ${CONTAINER_IP} - HTTP: ${HTTP_PORT:-80} , HTTPS: ${HTTPS_PORT:-443} . (Formerly praqma/network-multitool)"
-
+valid_port HTTP_PORT "$http"
+valid_port HTTPS_PORT "$https"
+if [ "$http" = "$https" ]; then
+  echo "Invalid HTTP_PORT and HTTPS_PORT: both are $http, they must differ" >&2
+  exit 1
 fi
 
-# Custom/user-defined ports:
-# -------------------------
-# If the env variables HTTP_PORT and HTTPS_PORT are set, then
-#   modify/Replace default listening ports 80 and 443 to whatever the user wants.
-# If these variables are not defined, then the default ports 80 and 443 are used.
+ip=$(ip -j route get 1 2>/dev/null | jq -r '.[0].prefsrc // empty' 2>/dev/null)
+line="WBITT Network MultiTool (with NGINX) - $(hostname) - ${ip:-unknown} - HTTP: $http , HTTPS: $https . (Formerly praqma/network-multitool)"
+echo "$line"
 
-if [ -n "${HTTP_PORT}" ]; then
-  echo "Replacing default HTTP port (80) with the value specified by the user - (HTTP_PORT: ${HTTP_PORT})."
-  sed -i "s/80/${HTTP_PORT}/g"  /etc/nginx/nginx.conf
+# A mounted directory or index.html is the user's own: leave it alone.
+if mount | grep -q "$WEB_ROOT"; then
+  echo "$WEB_ROOT is mounted, so index.html is left as it is."
+elif ! { echo "$line" >"$WEB_ROOT/index.html"; } 2>/dev/null; then
+  echo "Warning: cannot write $WEB_ROOT/index.html" >&2
 fi
 
-if [ -n "${HTTPS_PORT}" ]; then
-  echo "Replacing default HTTPS port (443) with the value specified by the user - (HTTPS_PORT: ${HTTPS_PORT})."
-  sed -i "s/443/${HTTPS_PORT}/g"  /etc/nginx/nginx.conf
+# Both lines are found by their marker, so swapped ports and restarts work.
+if ! grep -q "listen $http; # HTTP_PORT\$" "$NGINX_CONF" \
+  || ! grep -q "listen $https ssl; # HTTPS_PORT\$" "$NGINX_CONF"; then
+  if ! sed -i \
+    -e "s/listen [0-9]*; # HTTP_PORT\$/listen $http; # HTTP_PORT/" \
+    -e "s/listen [0-9]* ssl; # HTTPS_PORT\$/listen $https ssl; # HTTPS_PORT/" \
+    "$NGINX_CONF" 2>/dev/null; then
+    echo "Warning: cannot write $NGINX_CONF, so the ports are unchanged" >&2
+  fi
 fi
 
-
-# Execute the command specified as CMD in Dockerfile:
 exec "$@"
-

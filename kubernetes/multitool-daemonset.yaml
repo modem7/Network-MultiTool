@@ -1,0 +1,47 @@
+# One multitool pod on every node, on the node's own network.
+#   kubectl apply -f multitool-daemonset.yaml
+#   kubectl exec -it <pod> -- bash
+# Remove it when you have finished: it can see and capture the node's traffic.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: network-multitool
+  labels:
+    app: network-multitool
+spec:
+  selector:
+    matchLabels:
+      app: network-multitool
+  template:
+    metadata:
+      labels:
+        app: network-multitool
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      automountServiceAccountToken: false
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: network-multitool
+          image: modem7/network-multitool:2.0.0
+          env:
+            # Ports 80 and 443 are often taken on a node.
+            - name: HTTP_PORT
+              value: "1180"
+            - name: HTTPS_PORT
+              value: "11443"
+          ports:
+            - name: http
+              containerPort: 1180
+            - name: https
+              containerPort: 11443
+          securityContext:
+            capabilities:
+              add: ["NET_ADMIN", "NET_RAW"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 20Mi
+            limits:
+              memory: 256Mi
