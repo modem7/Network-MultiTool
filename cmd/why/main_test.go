@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -10,7 +13,9 @@ import (
 
 func call(args ...string) (int, string, string) {
 	var out, errOut bytes.Buffer
-	code := run(args, &out, &errOut, why.Env{})
+	code := run(args, &out, &errOut, why.Env{
+		Route: func(context.Context, netip.Addr) (why.Route, error) { return why.Route{}, errors.New("none") },
+	})
 	return code, out.String(), errOut.String()
 }
 

@@ -24,7 +24,7 @@ Exit code: 0 no failure, 1 a check failed, 2 wrong usage.
 `
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, why.Env{}))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, why.SystemEnv()))
 }
 
 func run(args []string, stdout, stderr io.Writer, env why.Env) int {
