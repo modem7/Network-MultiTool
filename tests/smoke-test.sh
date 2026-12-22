@@ -1,6 +1,6 @@
 #!/bin/sh
 # Smoke test for a built image.
-# Usage: smoke-test.sh IMAGE VARIANT   (VARIANT: minimal or extra; PLATFORM is optional)
+# Usage: smoke-test.sh IMAGE VARIANT   (VARIANT: minimal, extra or full; PLATFORM is optional)
 set -u
 
 IMAGE=${1:?usage: smoke-test.sh IMAGE VARIANT}
@@ -10,7 +10,7 @@ TMP=$(mktemp -d)
 FAILED=0
 
 case $VARIANT in
-  minimal|extra) ;;
+  minimal|extra|full) ;;
   *) echo "unknown variant: $VARIANT" >&2; exit 2 ;;
 esac
 
@@ -232,8 +232,12 @@ check_non_root
 check_entrypoint_paths
 check_certs
 tools tools-minimal arping bash curl dig ifconfig ip jq mtr netstat nginx nslookup openssl ping ps route rsync scp ss ssh tcpdump tcptraceroute telnet tracepath traceroute wget
-if [ "$VARIANT" = extra ]; then
+if [ "$VARIANT" != minimal ]; then
   tools tools-extra ab ethtool git iperf3 lftp mysql nc snmpget nmap psql smbclient socat tshark
+fi
+if [ "$VARIANT" = full ]; then
+  tools tools-full arp-scan avahi-browse chronyc conntrack dhcping fping http iftop ipset iptables ldapsearch \
+    ldns-dane lsof mdns-scan mosquitto_pub mosquitto_sub ndisc6 nethogs nft ngrep nping rdisc6 step strace websocat wg
 fi
 
 exit "$FAILED"

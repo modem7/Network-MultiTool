@@ -38,3 +38,10 @@ FROM minimal AS extra
 RUN apk add --no-cache \
         apache2-utils ethtool git iperf3 lftp mysql-client netcat-openbsd net-snmp-tools \
         nmap nmap-scripts postgresql-client samba-client socat tshark
+
+FROM extra AS full
+
+RUN apk add --no-cache \
+        arp-scan avahi-tools chrony conntrack-tools dhcping fping httpie iftop ipset iptables ldns-tools \
+        lsof mdns-scan mosquitto-clients ndisc6 nethogs ngrep nftables nmap-nping openldap-clients \
+        step-cli strace websocat wireguard-tools-wg
