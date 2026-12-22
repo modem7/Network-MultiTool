@@ -6,7 +6,7 @@ repository:
   name: Network-MultiTool
   description: Network troubleshooting tools in one small multi-arch image
   homepage: https://hub.docker.com/r/modem7/network-multitool
-  topics: docker, kubernetes, network, multitool, troubleshooting, debug
+  topics: docker, docker-image, kubernetes, networking, network-tools, network-troubleshooting, troubleshooting, debugging, multitool, sysadmin, devops, alpine, multi-arch, tcpdump
 
   private: false
   has_issues: true
