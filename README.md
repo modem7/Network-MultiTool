@@ -96,7 +96,8 @@ docker run --rm -it modem7/network-multitool:full why tui https://github.com htt
 
 ![why tui testing five targets: an expired certificate, a closed port and an unknown name](https://raw.githubusercontent.com/modem7/Network-MultiTool/master/docs/images/why-tui.svg)
 
-[How to use `why`](https://github.com/modem7/Network-MultiTool/blob/master/docs/why.md). From 2.3.0, `why mcp` offers the same checks to AI agents, which can
+[How to use `why`](https://github.com/modem7/Network-MultiTool/blob/master/docs/why.md), and `why watch` (from 2.5.0)
+to log changes over time. From 2.3.0, `why mcp` offers the same checks to AI agents, which can
 test nothing until you list it: see [agent access](https://github.com/modem7/Network-MultiTool/blob/master/docs/agents.md).
 
 ## Documentation

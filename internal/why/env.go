@@ -24,6 +24,12 @@ type Env struct {
 
 	Refuse func(netip.Addr) bool // addresses that must not be reached; nil refuses none
 	Until  string                // the last check to run: dns, route, tcp, tls or http; "" is all
+
+	// Only a watch uses these.
+	Gateways func(ctx context.Context) ([]Route, error)            // the default routes
+	Ping     func(ctx context.Context, a netip.Addr) (bool, error) // an error means it could not tell
+	Ask      func(ctx context.Context, server string) error        // nil when a DNS server answers
+	Reload   func() Env                                            // the outside world read again; nil keeps this one
 }
 
 // SystemEnv is the real thing.
@@ -39,6 +45,10 @@ func SystemEnv() Env {
 		Hosts:     parseHosts(string(hosts)),
 		Now:       time.Now,
 		Getenv:    os.Getenv,
+		Gateways:  systemGateways,
+		Ping:      systemPing,
+		Ask:       systemAsk,
+		Reload:    SystemEnv,
 	}
 }
 
