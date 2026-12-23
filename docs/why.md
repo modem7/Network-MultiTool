@@ -89,7 +89,7 @@ resolver  0     11 ms    38 ms
   time. Failed and skipped rounds are left out of the times, and skipped rounds are not counted lost: the check
   before them that failed shows the outage. `-` means there is no time. With several addresses or servers, the
   time is that of the slowest one that succeeded. `route` sends nothing, so it is not timed. A gateway that
-  cannot be pinged has no time.
+  cannot be pinged has no time. The `tls` time includes its own TCP connection.
 - `gateway` pings each default gateway, twice before it counts as silent. If ping is not permitted it says it
   cannot tell. A router may ignore or limit ping.
 - `resolver` asks each configured DNS server (at most 3) for the root name servers. Any answer counts. Docker's
@@ -108,13 +108,17 @@ resolver  0     11 ms    38 ms
   2026-12-22T14:09:40Z  ok    tcp       34 ms, no longer slow
   ```
 
+  A slow connect can mark both `tcp` and `tls`. If the slowest address then fails while another stays fast, that
+  round shows the `warn` change and then `no longer slow`.
+
   A failure ends the slow patch with the usual `FAIL` line, a skipped round leaves it as it was, and a patch
   still open when the watch stops gets no end line. Slow affects neither the change count nor the exit code. A
   time hovering at the limit prints a pair of lines each time, and a gateway that needs its second ping looks slow.
 - `--json` prints one object per line: `schema`, `time`, `event` (`start`, `state`, `change`, `slow`, `recovered`,
   `stop`), then `check`, `status`, `evidence`, `details` and, for a change, `was`. `slow` and `recovered` have
   `check`, `ms` and `limit_ms`. `stop` has `rounds`, `changes` and `timings`, a list of `check`, `lost`,
-  `average_ms` and `worst_ms`, the last two absent for a check that never succeeded.
+  `average_ms` and `worst_ms`. The last two are absent for a check never timed (it never succeeded, `route`, or a
+  gateway that cannot be pinged), and `timings` is absent when no round finished.
 - `--redact` keeps one placeholder per value for the whole run. Times are kept.
 - Exit code: `0` nothing ever failed, `1` something failed in some round or no round finished, `2` wrong usage.
 - **The gateway is the container's.** On Docker's default network that is Docker's own bridge, not your router:

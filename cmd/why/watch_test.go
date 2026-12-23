@@ -120,3 +120,23 @@ func TestWatchSlow(t *testing.T) {
 		t.Errorf("last line: %s", lines[len(lines)-1])
 	}
 }
+
+func TestWatchSlowIsWired(t *testing.T) {
+	var out, errOut strings.Builder
+	env := watchable()
+	env.Lookup = func(context.Context, string) ([]netip.Addr, error) {
+		time.Sleep(20 * time.Millisecond)
+		return []netip.Addr{netip.MustParseAddr("192.0.2.1")}, nil
+	}
+	run([]string{"watch", "nas", "--json", "--slow", "1ms", "--for", "300ms"}, &out, &errOut, env)
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		var e why.Event
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("%q: %v", line, err)
+		}
+		if e.Event == "slow" && e.Check == "dns" {
+			return
+		}
+	}
+	t.Errorf("no slow event for dns: %q, stderr %q", out.String(), errOut.String())
+}
