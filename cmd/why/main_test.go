@@ -98,6 +98,20 @@ func TestUsageNamesMCP(t *testing.T) {
 	}
 }
 
+func TestUsageNamesSTARTTLSSchemes(t *testing.T) {
+	_, out, _ := call("--help")
+	_, line, _ := strings.Cut(out, "TARGET is ")
+	line, _, _ = strings.Cut(line, "\n")
+	for _, scheme := range []string{"smtp", "imap", "ldap"} {
+		if !strings.Contains(line, scheme) {
+			t.Errorf("TARGET line lacks %s: %q", scheme, line)
+		}
+	}
+	if code, _, errOut := call("smtp://u@h"); code != 2 || errOut == "" {
+		t.Errorf("smtp://u@h: code %d, stderr %q", code, errOut)
+	}
+}
+
 func TestRunRedact(t *testing.T) {
 	for _, args := range [][]string{{"--redact", "--json", "192.0.2.77"}, {"192.0.2.77", "--json", "--redact"}} {
 		_, stdout, _ := call(args...)

@@ -36,3 +36,35 @@ func TestVerdictBareHostWarning(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestVerdictSTARTTLS(t *testing.T) {
+	got := verdict(Result{Checks: []Check{{Name: "tcp", Status: OK}, {Name: "starttls", Status: Fail, Evidence: "STARTTLS not offered"}, {Name: "tls", Status: Skip}}}, Target{Scheme: "smtp", Port: 25})
+	want := "The port opens but STARTTLS did not work: STARTTLS not offered. Likely: the server does not have it switched on, or something on the way is removing or blocking it."
+	if got != want {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestVerdictPort25(t *testing.T) {
+	const blocked = " Many networks block outbound port 25."
+	for _, c := range []struct {
+		target, evidence string
+		want             bool
+	}{
+		{"smtp://h", "port 25 timed out", true},
+		{"h:25", "port 25 timed out", true},
+		{"smtp://h:587", "port 587 timed out", false},
+		{"h:587", "port 587 timed out", false},
+		{"smtp://h", "port 25 refused", false},
+		{"h:25", "port 25 host unreachable", false},
+	} {
+		parsed, err := ParseTarget(c.target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := verdict(Result{Checks: []Check{{Name: "tcp", Status: Fail, Evidence: c.evidence}}}, parsed)
+		if strings.HasSuffix(got, blocked) != c.want {
+			t.Errorf("%s, %s: got %q", c.target, c.evidence, got)
+		}
+	}
+}

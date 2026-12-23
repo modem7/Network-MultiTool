@@ -35,6 +35,25 @@ func handshake(ctx context.Context, t Target, a netip.Addr, timeout time.Duratio
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	start := time.Now() // the time of a tls:// check takes in the connection
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", netip.AddrPortFrom(a, uint16(t.Port)).String())
+	if err != nil {
+		d.Evidence = handshakeError(err)
+		return d
+	}
+	return secure(ctx, t, d, conn, start, env)
+}
+
+func handshakeError(err error) string {
+	if timedOut(err) {
+		return "handshake failed: no answer in time"
+	}
+	return "handshake failed: " + mark(markError, clean(err.Error()))
+}
+
+// secure does the TLS handshake on an open connection, checks the certificates and closes it.
+func secure(ctx context.Context, t Target, d Detail, raw net.Conn, start time.Time, env Env) Detail {
+	defer raw.Close()
 	// Verification is done below, so that every fault is reported and not only the first.
 	config := &tls.Config{InsecureSkipVerify: true}
 	asked := false
@@ -45,24 +64,17 @@ func handshake(ctx context.Context, t Target, a netip.Addr, timeout time.Duratio
 	if _, err := netip.ParseAddr(t.Host); err != nil {
 		config.ServerName = t.Host
 	}
-	dialer := tls.Dialer{NetDialer: &net.Dialer{}, Config: config}
-	start := time.Now()
-	conn, err := dialer.DialContext(ctx, "tcp", netip.AddrPortFrom(a, uint16(t.Port)).String())
-	if err != nil {
-		var netErr net.Error
-		if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) && netErr.Timeout() {
-			d.Evidence = "handshake failed: no answer in time"
-		} else {
-			d.Evidence = "handshake failed: " + mark(markError, clean(err.Error()))
-		}
+	conn := tls.Client(raw, config)
+	if err := conn.HandshakeContext(ctx); err != nil {
+		d.Evidence = handshakeError(err)
 		if asked {
 			d.Evidence += "; the server asks for a client certificate"
 		}
 		return d
 	}
-	d.took = time.Since(start) // the connection and the handshake
+	d.took = time.Since(start)
 	defer conn.Close()
-	state := conn.(*tls.Conn).ConnectionState()
+	state := conn.ConnectionState()
 	chain := state.PeerCertificates
 	leaf, now := chain[0], env.Now()
 
@@ -84,7 +96,7 @@ func handshake(ctx context.Context, t Target, a netip.Addr, timeout time.Duratio
 	for _, c := range chain[1:] {
 		intermediates.AddCert(c)
 	}
-	_, err = leaf.Verify(x509.VerifyOptions{Roots: env.Roots, Intermediates: intermediates, CurrentTime: at})
+	_, err := leaf.Verify(x509.VerifyOptions{Roots: env.Roots, Intermediates: intermediates, CurrentTime: at})
 	var unknown x509.UnknownAuthorityError
 	switch {
 	case errors.As(err, &unknown):

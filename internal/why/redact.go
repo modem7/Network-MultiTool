@@ -9,10 +9,21 @@ import (
 	"strings"
 )
 
+// tlsAlerts are the texts crypto/tls gives for an alert, and "alert" for one it has no name for. Only
+// these are kept: error text can begin with words a server chose. A text that begins another comes after it.
+const tlsAlerts = `close notify|unexpected message|bad record MAC|decryption failed|record overflow|` +
+	`decompression failure|handshake failure|bad certificate status response|bad certificate hash value|` +
+	`bad certificate|unsupported certificate|revoked certificate|expired certificate|` +
+	`unknown certificate authority|unknown certificate|illegal parameter|access denied|error decoding message|` +
+	`error decrypting message|export restriction|protocol version not supported|insufficient security level|` +
+	`internal error|inappropriate fallback|user canceled|no renegotiation|missing extension|` +
+	`unsupported extension|certificate unobtainable|unrecognized name|unknown PSK identity|` +
+	`certificate required|no application protocol|encrypted client hello required|alert`
+
 var (
 	kinds = regexp.MustCompile(`(?i)no answer in time|connection refused|connection reset by peer|broken pipe|i/o timeout|` +
 		`network (is )?unreachable|no route to host|host is unreachable|server misbehaving|unexpected EOF|EOF$|` +
-		`first record does not look like a TLS handshake|protocol version not supported|^remote error: tls: [a-z ]+|` +
+		`first record does not look like a TLS handshake|protocol version not supported|^remote error: tls: (` + tlsAlerts + `)|` +
 		`unsupported protocol version|server gave HTTP response to HTTPS client|malformed HTTP|permission denied`)
 	sharedNet = netip.MustParsePrefix("100.64.0.0/10")
 )

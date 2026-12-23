@@ -17,8 +17,8 @@ ok    http   200 in 2629 ms (certificate not verified)
 Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-04-12.
 ```
 
-`why [--json] [--redact] [--timeout DURATION] [--compare-dns SERVER] TARGET`, where `TARGET` is a URL (`http`, `https` or `tls`),
-`host:port` or a bare host.
+`why [--json] [--redact] [--timeout DURATION] [--compare-dns SERVER] TARGET`, where `TARGET` is a URL (`http`, `https`, `tls`
+or, from 2.7.0, [`smtp`, `imap` or `ldap`](#starttls)), `host:port` or a bare host.
 
 | Check | Looks at | Runs for |
 |---|---|---|
@@ -26,11 +26,14 @@ Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-
 | `compare` | What a second DNS server says for the name | `--compare-dns` |
 | `route` | Source address, interface and gateway | all |
 | `tcp` | Each address: open, refused or timed out | a port is known |
-| `tls` | Chain, name and expiry (warns under 14 days) | `https`, `tls`, `host:443` |
+| `starttls` | From 2.7.0: whether the server switches the plain connection to TLS | `smtp`, `imap`, `ldap` |
+| `tls` | Chain, name and expiry (warns under 14 days) | `https`, `tls`, `host:443`, `smtp`, `imap`, `ldap` |
 | `http` | One `GET`: status, redirect, time, clock difference | `http`, `https` |
 
 - When the port opens but TLS or HTTP then gets no answer, the verdict suggests an MTU problem where that fits.
   It does not measure the MTU: `tracepath HOST` can show it.
+- From 2.7.0, when `tcp` times out on port 25, the verdict adds that many networks block it outbound. That goes for
+  any target on port 25, `host:25` included.
 - `--redact` makes a result fit to share. Addresses, the target name and the network device name become placeholders
   such as `private-ip-1` and `host-1`; certificate names, the issuer and redirect addresses become `hidden`; the URL
   path is dropped; and error text from a server or tool is cut to its kind, such as `connection refused`. Statuses,
@@ -47,6 +50,38 @@ Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-
 - A default Docker network has no IPv6: there, a name with both IPv4 and IPv6 addresses gets a warning, and an
   IPv6-only target fails.
 - It sees only what the container sees: not switches, access points or the far end's rules.
+
+## STARTTLS
+
+From 2.7.0, `why` checks the certificate of a mail or directory server that starts in plain text and then switches
+to TLS:
+
+| Target | Default port |
+|---|---|
+| `smtp://host` | 25 |
+| `imap://host` | 143 |
+| `ldap://host` | 389 |
+
+```bash
+docker run --rm modem7/network-multitool:full why smtp://mail.example.com:587
+```
+
+- Add `:port` for another port. A user name, password, path, query or fragment is a usage error (a lone trailing
+  `/` is accepted). `host:25` without a scheme stays a plain TCP test.
+- The checks are `dns`, `route`, `tcp`, `starttls` and `tls`; there is no `http`. `tls` is the same certificate
+  check as for `tls://`, on the connection that was upgraded.
+- `starttls` fails if the server does not offer it, refuses it, speaks another protocol, closes the connection or
+  does not answer in time, and `tls` is then `skip`. If only some addresses of a name upgrade, `starttls` warns and
+  `tls` checks those.
+- Nothing is sent before TLS but what asks for the upgrade: `EHLO why.invalid` and `STARTTLS` for SMTP, `CAPABILITY`
+  and `STARTTLS` for IMAP, the StartTLS request for LDAP. No name of your machine, no login and no mail.
+- A mail server may delay its greeting on purpose. If `starttls` gets no answer in time, try a longer `--timeout`.
+- For a port that starts in TLS, such as 465, 993 or 636, use `tls://host:port`.
+- In `why watch`, the `starttls` time includes the TCP connection, and the `tls` time of these targets is the
+  handshake only.
+- `why tui` has no column of its own for it: a `starttls` failure or warning shows under `tls` (a `tls` failure
+  comes before a `starttls` warning), and `enter` names the check.
+- `why mcp` does not take these targets.
 
 ## why watch
 
@@ -89,7 +124,7 @@ resolver  0     11 ms    38 ms
   time. Failed and skipped rounds are left out of the times, and skipped rounds are not counted lost: the check
   before them that failed shows the outage. `-` means there is no time. With several addresses or servers, the
   time is that of the slowest one that succeeded. `route` sends nothing, so it is not timed. A gateway that
-  cannot be pinged has no time. The `tls` time includes its own TCP connection.
+  cannot be pinged has no time. The `tls` time includes its own TCP connection, except after [STARTTLS](#starttls).
 - `gateway` pings each default gateway, twice before it counts as silent. If ping is not permitted it says it
   cannot tell. A router may ignore or limit ping.
 - `resolver` asks each configured DNS server (at most 3) for the root name servers. Any answer counts. Docker's
@@ -108,7 +143,7 @@ resolver  0     11 ms    38 ms
   2026-12-22T14:09:40Z  ok    tcp       34 ms, no longer slow
   ```
 
-  A slow connect can mark both `tcp` and `tls`. If the slowest address then fails while another stays fast, that
+  A slow connect can mark `tcp` and `tls` (`starttls` for STARTTLS targets). If the slowest address then fails while another stays fast, that
   round shows the `warn` change and then `no longer slow`.
 
   A failure ends the slow patch with the usual `FAIL` line, a skipped round leaves it as it was, and a patch

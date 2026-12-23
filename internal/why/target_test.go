@@ -59,3 +59,38 @@ func TestTargetStringHidesPassword(t *testing.T) {
 		t.Errorf("got %q", s)
 	}
 }
+
+func TestParseSTARTTLSTargets(t *testing.T) {
+	for in, port := range map[string]int{
+		"smtp://mail.lan": 25, "imap://mail.lan": 143, "ldap://mail.lan": 389,
+		"smtp://mail.lan:587": 587, "smtp://mail.lan/": 25, "SMTP://mail.lan": 25,
+	} {
+		got, err := ParseTarget(in)
+		if err != nil {
+			t.Errorf("%s: %v", in, err)
+			continue
+		}
+		if !got.starttls() || got.Host != "mail.lan" || got.Port != port {
+			t.Errorf("%s: got %q %q %d", in, got.Scheme, got.Host, got.Port)
+		}
+	}
+	for _, in := range []string{"mail.lan:25", "tls://mail.lan", "https://mail.lan"} {
+		if got, err := ParseTarget(in); err != nil || got.starttls() {
+			t.Errorf("%s: %+v %v", in, got, err)
+		}
+	}
+}
+
+func TestParseSTARTTLSRejectsURLParts(t *testing.T) {
+	for _, in := range []string{
+		"smtp://u@h", "smtp://u:p@h", "smtp://@h", "imap://h/x", "ldap://h?x=1", "ldap://h?",
+		"smtp://h#f", "imap://h//", "smtp://", "smtp://h:0",
+	} {
+		_, err := ParseTarget(in)
+		if err == nil {
+			t.Errorf("%q accepted", in)
+		} else if strings.Contains(err.Error(), in) {
+			t.Errorf("%q: the error repeats it: %v", in, err)
+		}
+	}
+}

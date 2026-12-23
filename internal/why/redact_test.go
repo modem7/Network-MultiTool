@@ -2,12 +2,14 @@ package why
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
 	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -192,4 +194,55 @@ func TestRedactZonesAndResolvers(t *testing.T) {
 	hides(t, got, "acme")
 	shows(t, got, `"target":"link-local-ip-1:8"`, `"address":"link-local-ip-1"`, "resolver hidden, link-local-ip-2)")
 	shows(t, encoded(t, "http://[::1]/", Result{}), `"target":"http://[::1]"`)
+}
+
+// Only the alerts of the TLS library are kept, each in full: any other words may be a server's.
+func TestRedactKeepsOnlyTLSAlerts(t *testing.T) {
+	for n := range 256 {
+		said := "remote error: " + tls.AlertError(n).Error()
+		want, _, _ := strings.Cut(said, "(") // a number with no name keeps only the word
+		if got := kinds.FindString(said); got != want {
+			t.Errorf("alert %d: %q kept as %q", n, said, got)
+		}
+	}
+	for said, want := range map[string]string{
+		"remote error: tls: secretcorp mailhost":       "",
+		"remote error: tls: internal error secretcorp": "remote error: tls: internal error",
+	} {
+		if got := kinds.FindString(said); got != want {
+			t.Errorf("%q kept as %q, want %q", said, got, want)
+		}
+	}
+}
+
+func TestRedactSTARTTLS(t *testing.T) {
+	a := newAuthority(t)
+	env := fakeEnv("127.0.0.1")
+	env.Roots = a.pool
+	for what, c := range map[string]struct {
+		plain script
+		shows string
+	}{
+		"refusal":     {hold("554 go away from relay.acme.lan\r\n"), "STARTTLS refused: 554 details hidden"},
+		"certificate": {goodScripts(t)["smtp"], "certificate is not for host-1 (it names hidden)"},
+	} {
+		cert := goodCert(t, a)
+		port, _, err := serveSTARTTLS(t, "127.0.0.1:0", cert, c.plain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := "smtp://mail.acme.lan:" + strconv.Itoa(port)
+		r := check(t, target, env)
+		got := encoded(t, target, r)
+		leaf, err := x509.ParseCertificate(cert.Certificate[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if what == "certificate" {
+			shows(t, find(r, "tls").Evidence, leaf.DNSNames...)
+		}
+		hides(t, got, append([]string{"acme", "go away", "relay"}, leaf.DNSNames...)...)
+		shows(t, got, `"target":"smtp://host-1:`+strconv.Itoa(port)+`"`, c.shows)
+	}
+	shows(t, encoded(t, "smtp://mail.acme.lan", Result{}), `"target":"smtp://host-1"`)
 }
