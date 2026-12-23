@@ -32,6 +32,9 @@ jobs:
       - name: Release script test
         run: sh tests/release-test.sh
 
+      - name: Bake file
+        run: docker buildx bake --print
+
       - name: README fits Docker Hub
         run: |
           size=$(wc -c < README.md)

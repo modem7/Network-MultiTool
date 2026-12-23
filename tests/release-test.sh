@@ -24,21 +24,54 @@ case $cmd in
     if [ ! -f "$FAKE/tags/$(key "$1")" ]; then echo "NAME_UNKNOWN: repository name not known" >&2; exit 1; fi
     cat "$FAKE/tags/$(key "$1")" ;;
   config) cat "$FAKE/config/$(key "$1")" 2>/dev/null || exit 1 ;;
-  digest) echo "sha256:$(printf '%s%s' "$1" "$platform" | cksum | cut -d' ' -f1)" ;;
+  digest)
+    # Both registries hold the same digests, unless $FAKE/differ is there.
+    [ ! -f "$FAKE/crane-fails" ] || [ "$1 $platform" != "$(cat "$FAKE/crane-fails")" ] || exit 1
+    ref=$1
+    [ -f "$FAKE/differ" ] || ref=${ref#ghcr.io/}
+    echo "sha256:$(printf '%s%s' "$ref" "$platform" | cksum | cut -d' ' -f1)" ;;
   tag) echo "tag $1 $2" >>"$FAKE/log" ;;
   copy) echo "copy $1 $2" >>"$FAKE/log" ;;
 esac
 EOF
 # shellcheck disable=SC2016
-printf '#!/bin/sh\necho "cosign $*" >>"$FAKE/log"\n[ ! -f "$FAKE/cosign-fails-$1" ]\n' >"$ROOT/bin/cosign"
+cat >"$ROOT/bin/cosign" <<'EOF'
+#!/bin/sh
+echo "cosign $*" >>"$FAKE/log"
+[ ! -f "$FAKE/cosign-fails-$1" ] || exit 1
+if [ -f "$FAKE/cosign-flaky-$1" ]; then rm -f "$FAKE/cosign-flaky-$1" && exit 1; fi
+for image in "$@"; do :; done
+# One image fails at once; the others take longer, so an unawaited job shows.
+if [ -f "$FAKE/cosign-fails-image" ] && [ "$1" = sign ]; then
+  [ "$image" != "$(cat "$FAKE/cosign-fails-image")" ] || exit 1
+  sleep 1
+  echo "finished $image" >>"$FAKE/log"
+fi
+# The predicate must be the SBOM of the image it is attested to.
+if [ "$1" = attest ]; then
+  while [ "$1" != --predicate ]; do shift; done
+  grep -q -- "${image#*@}" "$2" || exit 1
+fi
+EOF
 # shellcheck disable=SC2016
-printf '#!/bin/sh\necho "syft $*" >>"$FAKE/log"\necho "{}"\n' >"$ROOT/bin/syft"
+cat >"$ROOT/bin/syft" <<'EOF'
+#!/bin/sh
+echo "syft $*" >>"$FAKE/log"
+[ ! -f "$FAKE/syft-fails" ] || exit 1
+if [ -f "$FAKE/syft-slow" ]; then
+  : >"$FAKE/running/$$"
+  find "$FAKE/running" -type f | wc -l >>"$FAKE/concurrent"
+  sleep 1
+  rm "$FAKE/running/$$"
+fi
+echo "{\"image\":\"${1#*@}\"}"
+EOF
 chmod +x "$ROOT/bin/crane" "$ROOT/bin/cosign" "$ROOT/bin/syft"
 
 reset() {
   FAKE="$ROOT/registry"
   rm -rf "$FAKE"
-  mkdir -p "$FAKE/tags" "$FAKE/config"
+  mkdir -p "$FAKE/tags" "$FAKE/config" "$FAKE/running"
   : >"$FAKE/log"
 }
 
@@ -50,7 +83,7 @@ kept() {
 
 # digest IMAGE: what the fake registry answers for it.
 digest() {
-  echo "sha256:$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
+  echo "sha256:$(printf '%s' "${1#ghcr.io/}" | cksum | cut -d' ' -f1)"
 }
 
 # moved REPO SOURCE_TAG NEW_TAG: NEW_TAG was pointed at SOURCE_TAG's image.
@@ -67,7 +100,7 @@ published() {
 }
 
 release() {
-  PATH="$ROOT/bin:$PATH" FAKE="$FAKE" VERSION="$2" REVISION=abc sh "$SCRIPT" "$1" >"$ROOT/out" 2>&1
+  PATH="$ROOT/bin:$PATH" FAKE="$FAKE" VERSION="$2" REVISION=abc RETRY_WAIT=0 sh "$SCRIPT" "$1" >"$ROOT/out" 2>&1
 }
 
 logged() {
@@ -180,18 +213,87 @@ report $? "promote compares versions as numbers"
 IDENTITY=https://github.com/modem7/Network-MultiTool/.github/workflows/release.yml@refs/tags/v2.0.0
 ISSUER=https://token.actions.githubusercontent.com
 
-reset
-release sign 2.0.0 \
-  && [ "$(grep -c '^cosign sign --yes --recursive ' "$FAKE/log")" -eq 6 ] \
-  && [ "$(grep -c "^cosign verify --certificate-identity $IDENTITY --certificate-oidc-issuer $ISSUER " "$FAKE/log")" -eq 6 ] \
-  && [ "$(grep -c '^cosign attest --yes --type spdxjson ' "$FAKE/log")" -eq 18 ] \
-  && [ "$(grep -c '^syft ' "$FAKE/log")" -eq 18 ] && ! logged "--key"
-report $? "sign signs keyless, verifies the signer and attests an SBOM for each platform"
+count() {
+  grep -c -- "$1" "$FAKE/log"
+}
+
+# signed SBOMS: the last sign did all its work, with that many SBOMs.
+signed() {
+  [ "$(count '^cosign sign --yes --recursive ')" -eq 6 ] \
+    && [ "$(count "^cosign verify --certificate-identity $IDENTITY --certificate-oidc-issuer $ISSUER ")" -eq 6 ] \
+    && [ "$(count '^cosign attest --yes --type spdxjson ')" -eq 18 ] \
+    && [ "$(count '^syft ')" -eq "$1" ] \
+    && [ "$(grep '^syft ' "$FAKE/log" | sed 's/.*@//; s/ .*//' | sort -u | wc -l)" -eq "$1" ] \
+    && ! logged "--key"
+}
+
+# line PATTERN: the number of the log line that matches it.
+line() {
+  grep -n -- "$1" "$FAKE/log" | cut -d: -f1
+}
+
+# ordered: each image was signed, then verified, then attested for each platform.
+ordered() {
+  for repo in "$HUB" "$GHCR"; do
+    for tag in 2.0.0 2.0.0-extra 2.0.0-full; do
+      index="$repo@$(digest "$repo:$tag")"
+      verified_at=$(line "^cosign verify .* $index\$")
+      [ "$(line "^cosign sign .* $index\$")" -lt "$verified_at" ] || return 1
+      for platform in linux/amd64 linux/arm64 linux/arm/v7; do
+        [ "$verified_at" -lt "$(line "^cosign attest .* $repo@$(digest "$repo:$tag$platform")\$")" ] || return 1
+      done
+    done
+  done
+}
 
 reset
-: >"$FAKE/cosign-fails-verify"
-! release sign 2.0.0
-report $? "sign fails when the signature does not verify"
+release sign 2.0.0 && signed 9
+report $? "sign signs keyless, verifies the signer and attests each platform with one SBOM per digest"
+
+ordered
+report $? "sign keeps the order within an image"
+
+reset
+: >"$FAKE/differ"
+: >"$FAKE/syft-slow"
+release sign 2.0.0 && signed 18
+report $? "sign makes an SBOM for each registry when the digests differ"
+
+at_most_three() {
+  [ "$(sort -n "$FAKE/concurrent" | tail -n 1 | tr -d ' ')" -le 3 ]
+}
+at_most_three
+report $? "sign runs at most three syft at once"
+
+for step in sign verify attest; do
+  reset
+  : >"$FAKE/cosign-fails-$step"
+  ! release sign 2.0.0
+  report $? "sign fails when cosign $step fails"
+done
+
+reset
+: >"$FAKE/syft-fails"
+! release sign 2.0.0 && ! logged "^cosign attest "
+report $? "sign fails when syft fails"
+
+reset
+echo "$GHCR:2.0.0-extra linux/arm64" >"$FAKE/crane-fails"
+! release sign 2.0.0 && ! logged "^cosign attest "
+report $? "sign fails when crane fails"
+
+for step in sign attest; do
+  reset
+  : >"$FAKE/cosign-flaky-$step"
+  release sign 2.0.0
+  report $? "sign retries a cosign $step that fails once"
+done
+
+reset
+echo "$GHCR@$(digest "$GHCR:2.0.0-extra")" >"$FAKE/cosign-fails-image"
+! release sign 2.0.0 && [ "$(count '^finished ')" -eq 5 ] && ! logged "^cosign attest " \
+  && grep -q "ERROR: failed: .*2.0.0-extra" "$ROOT/out"
+report $? "sign fails when one image fails, after waiting for the others"
 
 reset
 published "$HUB" latest none 2022-11-21
