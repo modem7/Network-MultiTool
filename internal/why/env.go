@@ -22,11 +22,13 @@ type Env struct {
 	Now       func() time.Time
 	Getenv    func(string) string
 
+	Proxy *Proxy // test the target through this proxy; nil goes direct
+
 	Compare  netip.Addr // a second DNS server to ask for the name; the zero value asks none
 	LookupAt func(ctx context.Context, server netip.Addr, host string) ([]netip.Addr, error)
 
 	Refuse func(netip.Addr) bool // addresses that must not be reached; nil refuses none
-	Until  string                // the last check to run: dns, route, tcp, starttls, tls or http; "" is all
+	Until  string                // the last check to run: dns, route, tcp, proxy, starttls, tls or http; "" is all
 
 	// What measures the path MTU; nil measures nothing. Probe sends one ping that may not be fragmented,
 	// of size bytes with its headers. False is no reply or too big; an error means it could not tell.

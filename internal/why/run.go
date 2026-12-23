@@ -17,8 +17,13 @@ const maxAddresses = 8
 func Run(ctx context.Context, t Target, timeout time.Duration, env Env) Result {
 	r := Result{Schema: 1, Target: t.String(), Notes: proxyNotes(env), Checks: []Check{}}
 	run(ctx, &r, t, timeout, env)
-	// Only here: a watch, which has its own rounds, does not measure.
-	if a, suspect := mtuSuspect(r); suspect && a.IsValid() && env.Probe != nil && env.LinkMTU != nil {
+	if env.Proxy != nil {
+		r.proxied = true
+		aboutProxy(r.Checks)
+	}
+	// Only here: a watch, which has its own rounds, does not measure. Through a proxy only the way to the
+	// proxy could be measured.
+	if a, suspect := mtuSuspect(r); suspect && env.Proxy == nil && a.IsValid() && env.Probe != nil && env.LinkMTU != nil {
 		if c := checkMTU(ctx, a, env); c.Name != "" {
 			r.Checks = append(r.Checks, c)
 		}
@@ -32,6 +37,9 @@ func run(ctx context.Context, r *Result, t Target, timeout time.Duration, env En
 	var later []string
 	if t.Port != 0 {
 		later = append(later, "tcp")
+		if env.Proxy != nil && env.Proxy.checked(t) {
+			later = append(later, "proxy")
+		}
 		if t.starttls() {
 			later = append(later, "starttls")
 		}
@@ -49,18 +57,25 @@ func run(ctx context.Context, r *Result, t Target, timeout time.Duration, env En
 		later = later[:i+1]
 	}
 
+	// What this machine connects to: the target, or the proxy, which then looks up the target's name.
+	host, port := t.Host, t.Port
+	if env.Proxy != nil {
+		host, port = env.Proxy.host, env.Proxy.port
+		env.Compare = netip.Addr{}
+	}
+
 	var addrs []netip.Addr
-	if a, err := netip.ParseAddr(t.Host); err == nil {
+	if a, err := netip.ParseAddr(host); err == nil {
 		addrs = []netip.Addr{a.Unmap()}
 		if env.Compare.IsValid() {
 			skip(r, []string{"compare"}, "not compared: the target is an address")
 		}
 	} else {
-		dns, found, none := checkDNS(ctx, t.Host, timeout, env)
+		dns, found, none := checkDNS(ctx, host, timeout, env)
 		addrs = found
 		r.Checks = append(r.Checks, dns)
 		if env.Compare.IsValid() {
-			r.Checks = append(r.Checks, checkCompare(ctx, t.Host, addrs, none, timeout, env))
+			r.Checks = append(r.Checks, checkCompare(ctx, host, addrs, none, timeout, env))
 		}
 		if env.Until == "dns" {
 			return
@@ -102,11 +117,20 @@ func run(ctx context.Context, r *Result, t Target, timeout time.Duration, env En
 		return
 	}
 
-	tcp, open := checkTCP(ctx, routed, t.Port, timeout)
+	tcp, open := checkTCP(ctx, routed, port, timeout)
 	r.Checks = append(r.Checks, tcp)
 	if len(open) == 0 {
 		skip(r, later[1:], "no open port")
 		return
+	}
+	if slices.Contains(later, "proxy") {
+		check, through, ok := checkProxy(ctx, t, open, timeout, env)
+		r.Checks = append(r.Checks, check)
+		if !ok {
+			skip(r, later[2:], "no way through the proxy")
+			return
+		}
+		open = []netip.Addr{through}
 	}
 	if slices.Contains(later, "starttls") {
 		upgraded, cert := checkSTARTTLS(ctx, t, open, timeout, env)
@@ -201,6 +225,9 @@ func proxyNotes(env Env) []string {
 	}
 	if len(set) == 0 {
 		return []string{}
+	}
+	if env.Proxy != nil {
+		return []string{"these are set and not used; only --proxy is: " + strings.Join(set, ", ")}
 	}
 	return []string{"these are set and not used, so the checks go direct: " + strings.Join(set, ", ")}
 }

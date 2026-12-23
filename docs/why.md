@@ -17,8 +17,9 @@ ok    http   200 in 2629 ms (certificate not verified)
 Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-04-12.
 ```
 
-`why [--json] [--redact] [--timeout DURATION] [--compare-dns SERVER] TARGET`, where `TARGET` is a URL (`http`, `https`, `tls`
-or, from 2.7.0, [`smtp`, `imap` or `ldap`](#starttls)), `host:port` or a bare host.
+`why [--json] [--redact] [--timeout DURATION] [--compare-dns SERVER] [--proxy URL] TARGET`, where `TARGET` is a URL
+(`http`, `https`, `tls` or, from 2.7.0, [`smtp`, `imap` or `ldap`](#starttls)), `host:port` or a bare host.
+`--proxy` is new after 2.8.0: see [Through a proxy](#through-a-proxy).
 
 | Check | Looks at | Runs for |
 |---|---|---|
@@ -26,6 +27,7 @@ or, from 2.7.0, [`smtp`, `imap` or `ldap`](#starttls)), `host:port` or a bare ho
 | `compare` | What a second DNS server says for the name | `--compare-dns` |
 | `route` | Source address, interface and gateway | all |
 | `tcp` | Each address: open, refused or timed out | a port is known |
+| `proxy` | After 2.8.0: an `https` proxy's certificate, and whether the proxy opens a tunnel to the target ([more](#through-a-proxy)) | `--proxy`, except an `http://` target through an `http://` proxy |
 | `starttls` | From 2.7.0: whether the server switches the plain connection to TLS | `smtp`, `imap`, `ldap` |
 | `tls` | Chain, name and expiry (warns under 14 days) | `https`, `tls`, `host:443`, `smtp`, `imap`, `ldap` |
 | `http` | One `GET`: status, redirect, time, clock difference | `http`, `https` |
@@ -61,7 +63,8 @@ or, from 2.7.0, [`smtp`, `imap` or `ldap`](#starttls)), `host:port` or a bare ho
   ports, dates and loopback addresses stay. Read the output before you post it. `why mcp` has no such option.
 - It only looks. It follows no redirect, reads no body and needs no capabilities. It does not ping, except, after
   2.8.0, for [`mtu`](#mtu).
-- It uses no proxy, and says so if one is set.
+- After 2.8.0, it uses a proxy only when you give [`--proxy`](#through-a-proxy). `HTTP_PROXY`, `HTTPS_PROXY` and
+  `ALL_PROXY` are never used, and it says so if one is set.
 - From 2.6.0, `--compare-dns 1.1.1.1` (an IP address, asked on port 53) also asks that server, **which is sent the name, and may be sent it with your search domains added**. It is `ok` if
   the two answers share an address or both have none, else `warn`: names behind a CDN often differ, so it is not
   a fault. Later checks still use the configured resolver. A name in `/etc/hosts` is not compared.
@@ -72,6 +75,40 @@ or, from 2.7.0, [`smtp`, `imap` or `ldap`](#starttls)), `host:port` or a bare ho
 - A default Docker network has no IPv6: there, a name with both IPv4 and IPv6 addresses gets a warning, and an
   IPv6-only target fails.
 - It sees only what the container sees: not switches, access points or the far end's rules.
+
+## Through a proxy
+
+After 2.8.0, `--proxy` tests a target through an HTTP or HTTPS proxy:
+
+```bash
+docker run --rm modem7/network-multitool:full why --proxy http://proxy.example.com:3128 https://example.com
+```
+
+`--proxy http[s]://[user:password@]host[:port]`
+
+- The port defaults to 80 for `http://` and 443 for `https://`. Write special characters of a user name or password
+  as `%XX`. A path other than `/`, a query or a fragment is a usage error.
+- **A password on the command line can be seen by other users of the machine in the process list, and stays in your
+  shell history.** `why` itself does not print it. With an `http://` proxy it also crosses the network unencrypted.
+- The target is an `http`, `https` or `tls` URL, or `host:port`. An `smtp`, `imap` or `ldap` URL, a bare host and
+  `--compare-dns` are usage errors. `why watch`, `why tui` and `why mcp` do not take `--proxy`.
+- `dns`, `route` and `tcp` test the way to the **proxy**, and their evidence starts `proxy:`. The target's name is
+  not looked up here: the proxy does that.
+- `proxy` asks the proxy, with `CONNECT`, for a tunnel to the target, and `tls` and `http` then test the target
+  through it. A failure says which of these it is: 407 (the proxy needs or refused credentials), 403 (the proxy does
+  not allow the target), 502, 503 or 504 (the proxy cannot reach the target), another answer, or none.
+- For an `https://` proxy, `proxy` first checks the proxy's certificate. If it does not verify, `proxy` fails, the
+  later checks are `skip`, and nothing is sent to the proxy.
+- A plain `http://` target is sent to the proxy as an ordinary request, without `CONNECT`, so an `http://` proxy has
+  no `proxy` check there. A 407 is a failure of `http`. A 502, 503 or 504 can come from the proxy or the server,
+  and the verdict says so. A 403 can come from either too, and is a warning, as it is without a proxy.
+- There is no `mtu` check.
+- Opening the tunnel and the target's own handshake or request **each** get the full `--timeout`, so `tls` and
+  `http` can each take up to twice as long.
+- With a user name in the proxy URL, error texts are cut to their kind, such as `connection refused`, as an error
+  could repeat the password. For the same reason the password (or a user name given without one) shows as
+  `[removed]` where a proxy or server repeats it.
+- `--redact` also covers the proxy's name and addresses.
 
 ## MTU
 

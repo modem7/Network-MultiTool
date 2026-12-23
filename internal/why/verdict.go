@@ -12,6 +12,12 @@ func verdict(r Result, t Target) string {
 		if c.Status != Fail {
 			continue
 		}
+		if r.proxied {
+			suspect = false
+			if v := proxyVerdict(c, t); v != "" {
+				return v
+			}
+		}
 		switch c.Name {
 		case "dns":
 			if strings.Contains(c.Evidence, "no such name") {

@@ -302,6 +302,80 @@ check_why() {
   done
 }
 
+# proxy_says PROXY TARGET WANTED_EXIT JQ CHECK_NAME: "why" through a proxy, in the running container.
+proxy_says() {
+  _out=$(docker exec "$NAME" why --json --timeout 2s --proxy "$1" "$2" 2>&1)
+  _status=$?
+  case $_out in
+    *s3cret*) fail "$5" "the password was printed: $_out"; return ;;
+  esac
+  if [ "$_status" = "$3" ] && printf '%s' "$_out" | docker exec -i "$NAME" jq -e \
+    "(.checks | map({(.name): .status}) | add) | $4" >/dev/null; then
+    pass "$5"
+  else
+    fail "$5" "exit $_status: $_out"
+  fi
+}
+
+# proxy_usage CHECK_NAME ARGS...: "why ARGS" is wrong usage and does not repeat the password.
+proxy_usage() {
+  _check=$1
+  shift
+  _out=$(run --rm "$IMAGE" why "$@" 2>&1)
+  _status=$?
+  case "$_status $_out" in
+    *s3cret*) fail "$_check" "the password was printed: $_out" ;;
+    "2 why: "*) pass "$_check" ;;
+    *) fail "$_check" "exit $_status: $_out" ;;
+  esac
+}
+
+# "why --proxy", with the image's own nginx and socat as the proxies.
+check_why_proxy() {
+  _proxy=http://u:s3cret@127.0.0.1:3128
+  proxy_usage why-proxy-bad --proxy ftp://u:s3cret@localhost http://localhost/
+  proxy_usage why-proxy-target --proxy "$_proxy" smtp://localhost
+  proxy_usage why-proxy-compare --proxy "$_proxy" --compare-dns 192.0.2.1 http://localhost/
+  proxy_usage why-proxy-watch watch --proxy "$_proxy" localhost
+  proxy_usage why-proxy-tui tui --proxy "$_proxy" localhost:1
+  proxy_usage why-proxy-mcp mcp --proxy "$_proxy"
+
+  start || { fail why-proxy "did not start"; return; }
+
+  # nginx answers a request for a whole URL itself, whatever host it names. The name does not exist,
+  # so only the request to the proxy can succeed.
+  proxy_says http://u:s3cret@127.0.0.1:80 http://target.invalid/ 0 \
+    '.tcp == "ok" and .http == "ok" and .proxy == null' why-proxy-http
+
+  # nginx refuses CONNECT.
+  proxy_says http://u:s3cret@127.0.0.1:80 https://localhost/ 1 \
+    '.proxy == "fail" and .tls == "skip" and .http == "skip"' why-proxy-refused
+
+  # As an https proxy: the image's own certificate is self-signed, so nothing is sent to it.
+  proxy_says https://u:s3cret@127.0.0.1:443 https://localhost/ 1 \
+    '.tcp == "ok" and .proxy == "fail" and .tls == "skip" and .http == "skip"' why-proxy-https
+
+  # A proxy that answers any CONNECT with a tunnel to nginx, whose certificate is self-signed.
+  # shellcheck disable=SC2016
+  if ! printf '%s\n' \
+    'cr=$(printf "\r")' \
+    'while IFS= read -r line && [ "$line" != "$cr" ]; do :; done' \
+    'printf "HTTP/1.1 200 OK\r\n\r\n"' \
+    'exec socat - TCP4:127.0.0.1:443' | docker exec -i "$NAME" sh -c 'cat >/tmp/connect.sh' \
+    || ! docker exec -d "$NAME" socat TCP4-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork 'EXEC:sh /tmp/connect.sh'; then
+    fail why-proxy-connect "cannot start the proxy"
+    return
+  fi
+  _i=0
+  until docker exec "$NAME" sh -c 'ss -ltn | grep -q :3128'; do
+    _i=$((_i + 1))
+    [ "$_i" -lt 10 ] || break
+    sleep 1
+  done
+  proxy_says "$_proxy" https://localhost/ 1 \
+    '.proxy == "ok" and .tls == "fail" and .http == "ok"' why-proxy-connect
+}
+
 # "why watch" logs rounds until stopped, and sums up when "docker stop" signals it.
 check_watch() {
   start || { fail watch "did not start"; return; }
@@ -545,6 +619,7 @@ if [ "$VARIANT" = full ]; then
     ldns-dane lsof mdns-scan mosquitto_pub mosquitto_sub ndisc6 nethogs nft ngrep nping rdisc6 step strace websocat wg
   check_why
   check_why_link
+  check_why_proxy
   # The networks and routes are the same on every platform, and emulation is slow.
   [ -n "${PLATFORM:-}" ] || check_why_mtu
   check_watch
