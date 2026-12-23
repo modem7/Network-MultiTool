@@ -45,3 +45,46 @@ Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-
 - It sees only what the container sees: not switches, access points or the far end's rules.
 
 A bare `why mcp` starts the [agent server](agents.md); to test a host of that name, use `why mcp:443`.
+
+## Several targets at once
+
+From 2.5.0, `why tui` is a board that runs the same checks on several targets and shows them side by side, so you can see
+whether one service, the name lookup or the network is at fault.
+
+```bash
+docker run --rm -it modem7/network-multitool:full why tui https://nas.lan db.lan:5432 192.168.1.1
+```
+
+![why tui testing five targets](images/why-tui.svg)
+
+`why tui [--file PATH] [--timeout DURATION] [--redact] [TARGET...]`
+
+To keep the list in a file, one target a line, and mount it. Blank lines and lines starting `#` are skipped.
+
+```bash
+docker run --rm -it -v "$PWD/targets.txt:/targets.txt:ro" modem7/network-multitool:full why tui --file /targets.txt
+```
+
+| Key | What it does |
+|---|---|
+| up, down or `k`, `j` | Select a target; in the details, scroll |
+| `enter`, `esc` | Show what `why TARGET` would print for the row; go back |
+| `a`, `d` | Add a target (typed or pasted); delete the selected one |
+| `r`, `R` | Test the selected row again; test all of them |
+| `q`, Ctrl-C | Quit |
+
+- A cell is `ok`, `warn`, `FAIL`, `skip` (something before it failed) or `-` (not checked for that kind of
+  target). `*` marks a check that changed since the row's last run, and `...` a row being tested.
+- The top line counts the failing targets, and names the check when two or more all fail first at the same one.
+- Nothing repeats on its own, and at most 8 targets are tested at a time.
+- On quitting, the board and the verdict of each row with a failure or warning are printed, so they stay in your
+  terminal's scrollback. Exit code: `0` no failure, `1` a row's last completed run failed, `2` wrong usage.
+- `--redact` uses one set of placeholders for the whole session, on the screen and in that printout. A target you
+  type shows as typed until you press `enter`. The file and command line you started with are not changed.
+- `NO_COLOR=1` turns colour off.
+- It needs a terminal for both input and output (`docker run -it`, `kubectl exec -it`), so the printout cannot be
+  redirected to a file.
+- It does not ping: a bare address, such as your gateway, only shows that there is a route to it (a bare name
+  is looked up too). To test a server
+  behind a name or address, give a port, such as `192.168.1.1:53`.
+- A host named `tui` is tested with `why tui:443`.
