@@ -33,7 +33,7 @@ TARGET is a URL (http, https or tls), host:port or a bare host.
   --json              print one JSON object
   --redact            swap addresses and names for placeholders, to share the output
   --timeout DURATION  limit for each network step (default 5s)
-  --compare-dns SERVER  also ask this DNS server (an IP address) for the name
+  --compare-dns SERVER  also ask this DNS server (an IP address) for the name; not for watch or tui
   --interval DURATION time between rounds of a watch (default 10s, at least 1s)
   --for DURATION      end a watch after this long (default: at Ctrl-C)
 
