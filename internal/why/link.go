@@ -48,7 +48,7 @@ type Link struct {
 	unshown map[string]uint64 // counters, since the latest event
 	ahead   int               // drops counted before the kernel counted them
 	events  []LinkEvent
-	was     LinkWas // the latest state line
+	was     Was // the latest state line
 }
 
 // OpenLink reads an interface; with no name, the one the default route uses. An error is one of usage.
@@ -233,13 +233,6 @@ func (l *Link) stateCheck() Check {
 		c.Evidence += "; was down at the start"
 	}
 	return c
-}
-
-func plural(n int, word string) string {
-	if n != 1 {
-		word += "s"
-	}
-	return fmt.Sprintf("%d %s", n, word)
 }
 
 func (l *Link) changesCheck() Check {

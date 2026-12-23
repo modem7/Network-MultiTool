@@ -18,7 +18,7 @@ type LinkRecord struct {
 	Check     string   `json:"check,omitempty"`
 	Status    Status   `json:"status,omitempty"`
 	Evidence  string   `json:"evidence,omitempty"`
-	Was       *LinkWas `json:"was,omitempty"`
+	Was       *Was     `json:"was,omitempty"`
 
 	// A change also says what the link became.
 	State     string `json:"state,omitempty"` // up, down or gone
@@ -33,18 +33,10 @@ type LinkRecord struct {
 	Summary        []string `json:"summary,omitempty"`
 }
 
-// LinkWas is what was shown before a change.
-type LinkWas struct {
-	Status   Status `json:"status"`
-	Evidence string `json:"evidence"`
-}
-
-func linkStamp(at time.Time) string { return at.UTC().Format(time.RFC3339) }
-
 // Opening is the start of a watch and the first state of every check. An interval of zero means
 // the interface is not watched.
 func (l *Link) Opening(r LinkResult, interval time.Duration) []LinkRecord {
-	at := linkStamp(l.start)
+	at := stamp(l.start)
 	start := LinkRecord{Schema: 1, Time: at, Event: "start", Interface: r.Interface, Notes: r.Notes}
 	if interval > 0 {
 		start.Interval = interval.String()
@@ -52,7 +44,7 @@ func (l *Link) Opening(r LinkResult, interval time.Duration) []LinkRecord {
 	out := []LinkRecord{start}
 	for _, c := range r.Checks {
 		if c.Name == "state" {
-			l.was = LinkWas{c.Status, c.Evidence}
+			l.was = Was{c.Status, c.Evidence}
 		}
 		out = append(out, LinkRecord{Schema: 1, Time: at, Event: "state", Check: c.Name, Status: c.Status, Evidence: c.Evidence})
 	}
@@ -69,15 +61,15 @@ func (l *Link) Change(e LinkEvent) LinkRecord {
 		status = Warn
 	}
 	was := l.was
-	l.was = LinkWas{status, e.Evidence}
-	return LinkRecord{Schema: 1, Time: linkStamp(e.Time), Event: "change", Check: "state", Status: status,
+	l.was = Was{status, e.Evidence}
+	return LinkRecord{Schema: 1, Time: stamp(e.Time), Event: "change", Check: "state", Status: status,
 		Evidence: e.Evidence, Was: &was, State: e.State, SpeedMbps: e.SpeedMbps, Duplex: e.Duplex, Drops: &e.Drops}
 }
 
 // Closing sums up the watch, with the verdict on everything seen.
 func (l *Link) Closing(r LinkResult) LinkRecord {
 	changes := len(r.Events)
-	return LinkRecord{Schema: 1, Time: linkStamp(l.last), Event: "stop", WatchedSeconds: &r.WatchedSeconds,
+	return LinkRecord{Schema: 1, Time: stamp(l.last), Event: "stop", WatchedSeconds: &r.WatchedSeconds,
 		Drops: &r.Drops, Changes: &changes, Verdict: r.Verdict, Summary: l.Summary()}
 }
 

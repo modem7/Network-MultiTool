@@ -104,6 +104,24 @@ func target(t Target, host string) string {
 	return host
 }
 
+// checks redacts a copy of marked checks.
+func (x *redactor) checks(marked []Check, host string) []Check {
+	out := slices.Clone(marked)
+	for i := range out {
+		c := &out[i]
+		c.Details = slices.Clone(c.Details)
+		for j := range c.Details {
+			d := &c.Details[j]
+			if d.Address != "" {
+				d.Address = x.address(d.Address)
+			}
+			d.Evidence = x.evidence(d.Evidence, host)
+		}
+		c.Evidence = x.evidence(c.Evidence, host)
+	}
+	return out
+}
+
 // Redact swaps what identifies the network or the target for placeholders, to make a result fit to share.
 // It works from the marked checks that Run keeps, and the verdict is worked out again from the
 // redacted ones, so it holds nothing they do not.
@@ -111,17 +129,7 @@ func Redact(r Result, t Target) Result {
 	x := &redactor{names: map[string]string{}, count: map[string]int{}}
 	host := x.host(t)
 	r.Target = target(t, host)
-	r.Checks = slices.Clone(r.marked)
-	for i := range r.Checks {
-		c := &r.Checks[i]
-		c.Details = slices.Clone(c.Details)
-		for j := range c.Details {
-			d := &c.Details[j]
-			d.Address = x.address(d.Address)
-			d.Evidence = x.evidence(d.Evidence, host)
-		}
-		c.Evidence = x.evidence(c.Evidence, host)
-	}
+	r.Checks = x.checks(r.marked, host)
 	r.Verdict = strings.TrimSpace(verdict(r, t))
 	return r
 }

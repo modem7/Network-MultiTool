@@ -265,6 +265,42 @@ check_why() {
   fi
 }
 
+# "why watch" logs rounds until stopped, and sums up when "docker stop" signals it.
+check_watch() {
+  start || { fail watch "did not start"; return; }
+  # The image's own certificate is self-signed, so tls fails and the exit code is 1.
+  _out=$(docker exec "$NAME" why watch --json --for 6s --interval 1s --timeout 1s https://localhost:443/)
+  _status=$?
+  # shellcheck disable=SC2016
+  if [ "$_status" = 1 ] && printf '%s\n' "$_out" | docker exec -i "$NAME" jq -es \
+    '.[0].event == "start" and .[-1].event == "stop" and .[-1].rounds >= 2
+      and (map(select(.check == "gateway"))[0].status == "ok")
+      and (map(select(.check == "resolver")) | length) == 1' >/dev/null; then
+    pass watch
+  else
+    fail watch "exit $_status: $_out"
+  fi
+
+  # Without root or capabilities the gateway must never look down because ping may not run.
+  _out=$(run --rm --user 1000 --cap-drop ALL "$IMAGE" why watch --for 3s --timeout 1s localhost)
+  case $_out in
+    *"FAIL  gateway"*) fail watch-non-root "got: $_out" ;;
+    *"gateway "*"Watched "*) pass watch-non-root ;;
+    *) fail watch-non-root "got: $_out" ;;
+  esac
+
+  docker rm -f "$NAME" >/dev/null 2>&1
+  run -d --name "$NAME" "$IMAGE" why watch localhost >/dev/null
+  sleep 3
+  docker stop "$NAME" >/dev/null 2>&1
+  _out=$(docker logs "$NAME" 2>&1)
+  case $_out in
+    *"Watched "*) pass watch-stop ;;
+    *) fail watch-stop "got: $_out" ;;
+  esac
+  docker rm -f "$NAME" >/dev/null 2>&1
+}
+
 # "why tui" needs a terminal, and on "docker stop" leaves its board and exit code behind.
 check_tui() {
   _out=$(run --rm "$IMAGE" why tui --help 2>&1)
@@ -381,6 +417,7 @@ if [ "$VARIANT" = full ]; then
     ldns-dane lsof mdns-scan mosquitto_pub mosquitto_sub ndisc6 nethogs nft ngrep nping rdisc6 step strace websocat wg
   check_why
   check_why_link
+  check_watch
   check_tui
   check_mcp
 else
