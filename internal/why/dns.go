@@ -60,13 +60,14 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 	return c, addrs, none
 }
 
-// unsent says why Go sends no query for a name, or "" when it does.
+// unsent says why Go sends no query for a name as typed, or "" when it does. A .onion name with a search
+// domain added may still be sent.
 func unsent(host string) string {
 	switch {
 	case !validName(host):
 		return "not a valid name"
 	case strings.HasSuffix(strings.ToLower(strings.TrimSuffix(host, ".")), ".onion"):
-		return "not looked up: .onion names are not sent to DNS servers"
+		return "not looked up as typed: .onion names are not sent to DNS servers without a search domain added"
 	}
 	return ""
 }

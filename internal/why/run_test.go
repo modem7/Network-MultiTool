@@ -3,6 +3,7 @@ package why
 import (
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"net/netip"
 	"strings"
@@ -120,9 +121,9 @@ func TestDNSHostsFile(t *testing.T) {
 
 // ParseTarget refuses some of these names, so the target is built by hand.
 func TestDNSNeverSent(t *testing.T) {
-	const onion = "not looked up: .onion names are not sent to DNS servers"
+	const onion = "not looked up as typed: .onion names are not sent to DNS servers without a search domain added"
 	const typo = "The name is not a valid host name. Likely: a typo."
-	const unasked = "The name was not looked up, so nothing else could be tested."
+	const unasked = "The name was not looked up as typed, so nothing else could be tested."
 	gone := &net.DNSError{Err: "no such host", IsNotFound: true}
 	for _, c := range []struct{ host, evidence, verdict string }{
 		{"a..b", "not a valid name", typo},
@@ -233,5 +234,15 @@ func TestParseResolvConfAndHosts(t *testing.T) {
 	hosts := parseHosts("127.0.0.1\tlocalhost NAS.lan # old\n# 1.2.3.4 gone\n")
 	if !hosts["localhost"] || !hosts["nas.lan"] || hosts["gone"] || hosts["old"] {
 		t.Errorf("hosts %v", hosts)
+	}
+}
+
+// Go ignores a line whose address netip.ParseAddr rejects. An IPv6 zone is accepted.
+func TestParseHostsBadAddress(t *testing.T) {
+	hosts := parseHosts("300.1.1.1 a.lan\n192.168.001.005 b.lan\n10.1 c.lan\nfe80::1% d.lan\n192.0.2.1%eth0 e.lan\nnonsense f.lan\n" +
+		"fe80::1%eth0 zoned.lan\n::1 six.lan\n::ffff:192.0.2.1 mapped.lan\n")
+	want := map[string]bool{"zoned.lan": true, "six.lan": true, "mapped.lan": true}
+	if !maps.Equal(hosts, want) {
+		t.Errorf("hosts %v, want %v", hosts, want)
 	}
 }

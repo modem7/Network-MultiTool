@@ -99,10 +99,16 @@ func parseHosts(file string) map[string]bool {
 	out := map[string]bool{}
 	for line := range strings.Lines(file) {
 		line, _, _ = strings.Cut(line, "#")
-		if f := strings.Fields(line); len(f) > 1 {
-			for _, name := range f[1:] {
-				out[strings.ToLower(name)] = true
-			}
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		// Go ignores a line whose address does not parse.
+		if _, err := netip.ParseAddr(f[0]); err != nil {
+			continue
+		}
+		for _, name := range f[1:] {
+			out[strings.ToLower(name)] = true
 		}
 	}
 	return out
