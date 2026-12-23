@@ -29,7 +29,7 @@ const usage = `usage: why [--json] [--redact] [--timeout DURATION] [--compare-dn
        why mcp    serve these checks to an AI agent on stdin and stdout; WHY_ALLOW lists what it may test
        why tui [TARGET...]  test several targets side by side; why tui --help for more
 
-TARGET is a URL (http, https or tls), host:port or a bare host.
+TARGET is a URL (http, https, tls, smtp, imap or ldap), host:port or a bare host.
   --json              print one JSON object
   --redact            swap addresses and names for placeholders, to share the output
   --timeout DURATION  limit for each network step (default 5s)

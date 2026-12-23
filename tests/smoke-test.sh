@@ -278,6 +278,18 @@ check_why() {
   else
     fail why-self "exit $_status: $_out"
   fi
+
+  # nginx never offers STARTTLS, so the upgrade fails and no certificate is checked.
+  for _scheme in smtp imap ldap; do
+    _out=$(docker exec "$NAME" why --json --timeout 2s "$_scheme://localhost:80")
+    _status=$?
+    if [ "$_status" = 1 ] && printf '%s' "$_out" | docker exec -i "$NAME" jq -e \
+      '(.checks | map({(.name): .status}) | add) | .starttls == "fail" and .tls == "skip"' >/dev/null; then
+      pass "why-starttls-$_scheme"
+    else
+      fail "why-starttls-$_scheme" "exit $_status: $_out"
+    fi
+  done
 }
 
 # "why watch" logs rounds until stopped, and sums up when "docker stop" signals it.
