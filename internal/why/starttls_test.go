@@ -353,12 +353,19 @@ func TestSTARTTLSClosedPort(t *testing.T) {
 // A server chooses every word of its reply, so none may reach a redacted result as the code.
 func TestSTARTTLSRedactsServerWords(t *testing.T) {
 	const name = "secret.corp.lan"
+	// Text that reads like a TLS alert, which redaction keeps when the TLS library says it.
+	const alert = "remote error: tls: secretcorp mailhost"
 	a := newAuthority(t)
 	for what, c := range map[string]struct {
 		scheme string
 		plain  script
 		start  string
 	}{
+		"smtp refusal as an alert":  {"smtp", hold("554 " + alert + "\r\n"), "STARTTLS refused: 554 "},
+		"smtp greeting as an alert": {"smtp", hold(alert + "\r\n"), "not an SMTP server: "},
+		"imap bye as an alert":      {"imap", hold("* BYE " + alert + "\r\n"), "STARTTLS refused: BYE "},
+		"ldap diagnostic as an alert": {"ldap", ldapReplies(t, "\x30\x32\x02\x01\x01\x78\x2d\x0a\x01\x34\x04\x00\x04\x26"+alert),
+			"STARTTLS refused: 52 "},
 		"imap capability": {"imap", dialog(t, imapHello, imapAsk, "a1 "+name+" no\r\n"), "not an IMAP server: "},
 		"imap starttls":   {"imap", dialog(t, imapHello, imapAsk, imapOffer, imapStart, "a2 "+name+"\r\n"), "not an IMAP server: "},
 		"smtp greeting":   {"smtp", hold(name + " go away\r\n"), "not an SMTP server: "},
@@ -371,7 +378,7 @@ func TestSTARTTLSRedactsServerWords(t *testing.T) {
 		redacted := Redact(r, Target{Scheme: c.scheme, Host: "127.0.0.1", Port: 25})
 		var b strings.Builder
 		WriteText(&b, redacted)
-		if strings.Contains(b.String(), name) {
+		if strings.Contains(b.String(), name) || strings.Contains(b.String(), "secretcorp") {
 			t.Errorf("%s: the redacted result holds the server's word:\n%s", what, b.String())
 		}
 	}

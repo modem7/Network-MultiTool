@@ -2,6 +2,7 @@ package why
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
@@ -192,4 +193,23 @@ func TestRedactZonesAndResolvers(t *testing.T) {
 	hides(t, got, "acme")
 	shows(t, got, `"target":"link-local-ip-1:8"`, `"address":"link-local-ip-1"`, "resolver hidden, link-local-ip-2)")
 	shows(t, encoded(t, "http://[::1]/", Result{}), `"target":"http://[::1]"`)
+}
+
+// Only the alerts of the TLS library are kept, each in full: any other words may be a server's.
+func TestRedactKeepsOnlyTLSAlerts(t *testing.T) {
+	for n := range 256 {
+		said := "remote error: " + tls.AlertError(n).Error()
+		want, _, _ := strings.Cut(said, "(") // a number with no name keeps only the word
+		if got := kinds.FindString(said); got != want {
+			t.Errorf("alert %d: %q kept as %q", n, said, got)
+		}
+	}
+	for said, want := range map[string]string{
+		"remote error: tls: secretcorp mailhost":       "",
+		"remote error: tls: internal error secretcorp": "remote error: tls: internal error",
+	} {
+		if got := kinds.FindString(said); got != want {
+			t.Errorf("%q kept as %q, want %q", said, got, want)
+		}
+	}
 }
