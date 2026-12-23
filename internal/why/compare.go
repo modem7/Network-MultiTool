@@ -30,6 +30,10 @@ func checkCompare(ctx context.Context, host string, ours []netip.Addr, none bool
 	defer cancel()
 	found, err := env.LookupAt(ctx, env.Compare, host)
 	theirs := unique(found)
+	var silent *silentType
+	if errors.As(err, &silent) || errors.Is(err, errLate) {
+		err = nil // the addresses that did come are the answer
+	}
 
 	var dnsErr *net.DNSError
 	isDNS := errors.As(err, &dnsErr)
@@ -40,7 +44,7 @@ func checkCompare(ctx context.Context, host string, ours []netip.Addr, none bool
 		c.Status, c.Evidence = OK, server+" agrees: no such name"
 	case missing:
 		c.Evidence = server + " says: no such name"
-	case errors.Is(err, context.DeadlineExceeded) || isDNS && dnsErr.IsTimeout:
+	case timedOut(err):
 		c.Evidence = server + " did not answer in time"
 	case err != nil:
 		// A DNSError's text names the resolv.conf server, not the one dialled, so keep only the cause.
@@ -71,13 +75,14 @@ func inHosts(hosts map[string]bool, name string) bool {
 	return hosts[name] || strings.Contains(bare, ".") && (hosts[bare] || hosts[bare+"."])
 }
 
-// lookupVia looks the name up at one server, given as host:port, in place of the configured ones.
-func lookupVia(ctx context.Context, server, host string) ([]netip.Addr, error) {
+// lookupVia looks the name up at one server, given as host:port, in place of the configured ones. The
+// domains of s are added as lookupIP does.
+func lookupVia(ctx context.Context, server, host string, s searchList) ([]netip.Addr, error) {
 	r := &net.Resolver{
 		PreferGo: true,
 		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, server)
 		},
 	}
-	return lookupIP(ctx, r, host)
+	return lookupIP(ctx, r, host, s)
 }

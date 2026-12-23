@@ -35,6 +35,18 @@ or, from 2.7.0, [`smtp`, `imap` or `ldap`](#starttls)), `host:port` or a bare ho
 - From 2.8.0, a name that is not sent to a DNS server, and is not found some other way such as `/etc/hosts`,
   is not called "no such name": `dns` says `not a valid name` (such as `a..b`) or
   `not looked up: .onion names are not sent to DNS servers`, and `compare` is skipped.
+- After 2.8.0, when only one of the IPv4 and IPv6 questions is answered with addresses and the other is still
+  unanswered at `why`'s own time limit, `dns` is `warn`, says which question it was, and the addresses are tested.
+  Before, it said "timed out" and tested nothing. `compare` uses the addresses that came. If the resolver gives up on
+  the other question before that limit, `dns` is `ok`.
+- After 2.8.0, when a name is not found but the lookup failed for it with a search domain added, `dns` names the one
+  that failed. For a short name such as `nas` it reports that failure: `the lookup failed for nas.example.lan: ...`,
+  or `timed out`. For a full name, such as a mistyped `www.exmaple.com`, it still says `no such name`, then
+  `the lookup failed for www.exmaple.com.example.lan`. Short means fewer dots than `ndots` in `/etc/resolv.conf`
+  (default 1). If there is no answer after half of `why`'s time limit, each of these names is also asked for on its
+  own, so one that gets no answer up to the limit is named too: `the lookup timed out for nas.example.lan`. When a
+  full name itself gets no answer either, or none of the names of a short one does, `dns` says only
+  `the lookup timed out`.
 - From 2.8.0, `dns` credits `/etc/hosts` as `compare` does (without case; a final dot matters only for a
   one-label name).
 - When the port opens but TLS or HTTP then gets no answer, the verdict suggests an MTU problem where that fits.
@@ -130,8 +142,9 @@ resolver  0     11 ms    38 ms
 - The summary table (from 2.7.0) has, for each check, the rounds it failed (`lost`) and the average and worst
   time. Failed and skipped rounds are left out of the times, and skipped rounds are not counted lost: the check
   before them that failed shows the outage. `-` means there is no time. With several addresses or servers, the
-  time is that of the slowest one that succeeded. `route` sends nothing, so it is not timed. A gateway that
-  cannot be pinged has no time. The `tls` time includes its own TCP connection, except after [STARTTLS](#starttls).
+  time is that of the slowest one that succeeded. A `dns` round in which a question got no answer by the time limit
+  is left out of the times too, and of `--slow`, also when `dns` is `ok`. `route` sends nothing, so it is not timed.
+  A gateway that cannot be pinged has no time. The `tls` time includes its own TCP connection, except after [STARTTLS](#starttls).
 - `gateway` pings each default gateway, twice before it counts as silent. If ping is not permitted it says it
   cannot tell. A router may ignore or limit ping.
 - `resolver` asks each configured DNS server (at most 3) for the root name servers. Any answer counts. Docker's

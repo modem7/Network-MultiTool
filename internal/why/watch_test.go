@@ -162,6 +162,33 @@ func TestWatcherRotatingAddressesOnce(t *testing.T) {
 	}
 }
 
+func TestWatchSilentTypeRotating(t *testing.T) {
+	dns := func(env Env) string {
+		parsed, _ := ParseTarget("nas")
+		for _, c := range Round(context.Background(), parsed, time.Second, env).marked {
+			if c.Name == "dns" {
+				return compared(c).state
+			}
+		}
+		return ""
+	}
+	a, b := silentV6(watchEnv("192.0.2.1")), silentV6(watchEnv("192.0.2.2"))
+	if dns(a) != dns(b) {
+		t.Errorf("rotating addresses differ: %q, %q", dns(a), dns(b))
+	}
+	if ok := watchEnv("192.0.2.1"); dns(ok) == dns(a) {
+		t.Errorf("ok and warn are the same: %q", dns(a))
+	}
+
+	got := watched(t, "nas", false, a, b, a, b, watchEnv("192.0.2.1"))
+	if !strings.Contains(got[0], "192.0.2.2") || got[1] != "" || got[2] != "" {
+		t.Errorf("want each address logged once: %q", got)
+	}
+	if !strings.Contains(got[3], "ok    dns") {
+		t.Errorf("recovery not logged: %q", got[3])
+	}
+}
+
 func TestWatcherRouteChangesBothWays(t *testing.T) {
 	a, b := watchEnv("192.0.2.1"), watchEnv("192.0.2.1")
 	b.Route = func(context.Context, netip.Addr) (Route, error) {

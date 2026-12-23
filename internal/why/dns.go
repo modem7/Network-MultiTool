@@ -34,7 +34,16 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 	c := Check{Name: "dns", Status: Fail, Details: []Detail{}}
 	addrs := unique(found)
 	none := false // the resolver answered, with nothing
+	var silent *silentType
+	if errors.As(err, &silent) {
+		err = nil // the addresses that did come are the answer
+	}
+	late := errors.Is(err, errLate)
+	if late {
+		err = nil
+	}
 
+	var suffix *suffixFailed
 	var dnsErr *net.DNSError
 	// With no name to send, as for .onion, Go reports an AddrError and not "not found".
 	var addrErr *net.AddrError
@@ -43,9 +52,11 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 	switch {
 	case nothing && unsent(host) != "":
 		c.Evidence = unsent(host) // no resolver gave this answer
+	case errors.As(err, &suffix):
+		c.Evidence, none = suffixEvidence(suffix, source), !suffix.short
 	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
 		c.Evidence, none = "no such name ("+source+")", true
-	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &dnsErr) && dnsErr.IsTimeout:
+	case timedOut(err):
 		c.Evidence = "the lookup timed out (" + source + ")"
 	case err != nil:
 		c.Evidence = "the lookup failed: " + mark(markError, clean(err.Error())) + " (" + source + ")"
@@ -57,10 +68,30 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 			text[i] = mark(markAddr, a.String())
 		}
 		c.Status = OK
-		c.took, c.timed = took, true
+		c.took, c.timed = took, !late // late, the time is only the limit
 		c.Evidence = mark(markHost, clean(host)) + " -> " + strings.Join(text, ", ") + " (" + source + ")"
+		if silent != nil {
+			// Not timed: the time is that of the silence.
+			c.Status, c.timed = Warn, false
+			c.Evidence += "; " + silent.Error()
+		}
 	}
 	return c, addrs, none
+}
+
+// suffixEvidence says what failed with a search domain added, and for a name that is not short, that the
+// name itself is not there.
+func suffixEvidence(e *suffixFailed, source string) string {
+	name := mark(markName, clean(e.name))
+	switch {
+	case !e.short && e.empty:
+		return "no addresses for the name (" + source + "); the lookup failed for " + name
+	case !e.short:
+		return "no such name (" + source + "); the lookup failed for " + name
+	case timedOut(e.cause):
+		return "the lookup timed out for " + name + " (" + source + ")"
+	}
+	return "the lookup failed for " + name + ": " + mark(markError, clean(e.cause.Error())) + " (" + source + ")"
 }
 
 // unsent says why no query is sent for a name, or "" when one is.
