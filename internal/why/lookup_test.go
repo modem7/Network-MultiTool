@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -167,5 +169,48 @@ func TestLookupOneTypeAnswers(t *testing.T) {
 		if err != nil || len(got) != 1 || got[0].Unmap().String() != c.want {
 			t.Errorf("A %s, AAAA %s: got %v, %v", c.a, c.aaaa, got, err)
 		}
+	}
+}
+
+// askedNames records what the resolver is asked for, and finds nothing.
+type askedNames struct {
+	mu    sync.Mutex
+	names []string
+}
+
+func (r *askedNames) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.names = append(r.names, host)
+	return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+}
+
+// Go sends nothing for a .onion name with a final dot; without one it adds the search domains.
+func TestLookupOnionIsRooted(t *testing.T) {
+	for host, ask := range map[string]string{
+		"x.onion": "x.onion.", "X.ONION": "X.ONION.", "a.b.Onion": "a.b.Onion.", "x.onion.": "x.onion.",
+		"nas.test": "nas.test", "onion": "onion", "x.onions": "x.onions", "x.onion.lan": "x.onion.lan",
+	} {
+		r := &askedNames{}
+		lookupIP(context.Background(), r, host)
+		if want := []string{ask, ask, ask}; !slices.Equal(r.names, want) {
+			t.Errorf("%s: asked %q, want %q", host, r.names, want)
+		}
+	}
+}
+
+// With no name to send, Go's resolver fails with an error of its own rather than "not found".
+func TestOnionWithRealResolver(t *testing.T) {
+	r := &net.Resolver{
+		PreferGo: true,
+		Dial: func(context.Context, string, string) (net.Conn, error) {
+			t.Error("a server was dialled")
+			return nil, errors.New("no")
+		},
+	}
+	env := fakeEnv()
+	env.Lookup = func(ctx context.Context, host string) ([]netip.Addr, error) { return lookupIP(ctx, r, host) }
+	for _, host := range []string{"x.onion", "x.onion."} {
+		want(t, find(check(t, host, env), "dns"), Fail, "not looked up: .onion names are not sent")
 	}
 }

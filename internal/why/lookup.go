@@ -5,13 +5,25 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 )
+
+// ipLookup is the part of *net.Resolver that lookupIP uses.
+type ipLookup interface {
+	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
+}
 
 // lookupIP is r.LookupNetIP for both record types, except that it says there is nothing only when the
 // IPv4 and IPv6 questions were each answered so. When one of the two fails and the other is empty, the
 // combined lookup reports only the empty one, so each is then asked on its own.
-func lookupIP(ctx context.Context, r *net.Resolver, host string) ([]netip.Addr, error) {
+//
+// A .onion name is asked with a final dot: Go then sends nothing for it, while without one it adds each
+// search domain and sends that. /etc/hosts still matches.
+func lookupIP(ctx context.Context, r ipLookup, host string) ([]netip.Addr, error) {
+	if strings.HasSuffix(strings.ToLower(host), ".onion") {
+		host += "."
+	}
 	found, err := r.LookupNetIP(ctx, "ip", host)
 	if len(found) > 0 || err != nil && !notFound(err) {
 		return found, err
