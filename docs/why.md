@@ -75,6 +75,7 @@ docker run --rm modem7/network-multitool:full why smtp://mail.example.com:587
   `tls` checks those.
 - Nothing is sent before TLS but what asks for the upgrade: `EHLO why.invalid` and `STARTTLS` for SMTP, `CAPABILITY`
   and `STARTTLS` for IMAP, the StartTLS request for LDAP. No name of your machine, no login and no mail.
+- A mail server may delay its greeting on purpose. If `starttls` gets no answer in time, try a longer `--timeout`.
 - For a port that starts in TLS, such as 465, 993 or 636, use `tls://host:port`.
 - In `why watch`, the `starttls` time includes the TCP connection, and the `tls` time of these targets is the
   handshake only.
@@ -142,7 +143,7 @@ resolver  0     11 ms    38 ms
   2026-12-22T14:09:40Z  ok    tcp       34 ms, no longer slow
   ```
 
-  A slow connect can mark both `tcp` and `tls`. If the slowest address then fails while another stays fast, that
+  A slow connect can mark `tcp` and `tls` (`starttls` for STARTTLS targets). If the slowest address then fails while another stays fast, that
   round shows the `warn` change and then `no longer slow`.
 
   A failure ends the slow patch with the usual `FAIL` line, a skipped round leaves it as it was, and a patch
