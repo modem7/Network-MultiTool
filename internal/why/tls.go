@@ -15,6 +15,11 @@ import (
 // expiryWarning is how close to its end a certificate is worth mentioning.
 const expiryWarning = 14 * 24 * time.Hour
 
+const (
+	asksCertificate   = "the server asks for a client certificate"
+	sentNoCertificate = asksCertificate + " and none was sent, so it may refuse the connection"
+)
+
 // checkTLS returns the check, the address the http check should use and whether its certificate verified.
 func checkTLS(ctx context.Context, t Target, addrs []netip.Addr, timeout time.Duration, env Env) (Check, netip.Addr, bool) {
 	details := each(addrs, func(a netip.Addr) Detail {
@@ -62,14 +67,15 @@ func handshakeError(err error, env Env) string {
 	if timedOut(err) {
 		return "handshake failed: no answer in time"
 	}
-	return "handshake failed: " + mark(markError, env.clean(err.Error()))
+	return "handshake failed: " + mark(markError, env.errorText(err))
 }
 
 // secure does the TLS handshake on an open connection, checks the certificates and closes it.
 func secure(ctx context.Context, t Target, d Detail, raw net.Conn, start time.Time, env Env) Detail {
 	defer raw.Close()
 	conn, d := shake(ctx, t.Host, d, raw, start, env)
-	if conn != nil {
+	// Through a proxy only the connection below is closed: see abrupt.
+	if conn != nil && env.Proxy == nil {
 		conn.Close()
 	}
 	return d
@@ -92,7 +98,7 @@ func shake(ctx context.Context, host string, d Detail, raw net.Conn, start time.
 	if err := conn.HandshakeContext(ctx); err != nil {
 		d.Evidence = handshakeError(err, env)
 		if asked {
-			d.Evidence += "; the server asks for a client certificate"
+			d.Evidence += "; " + asksCertificate
 		}
 		return nil, d
 	}
@@ -125,19 +131,19 @@ func shake(ctx context.Context, host string, d Detail, raw net.Conn, start time.
 	case errors.As(err, &unknown):
 		faults = append(faults, "the issuer is not trusted: "+mark(markName, env.clean(leaf.Issuer.String()))+" (self-signed, private CA or missing intermediate)")
 	case err != nil:
-		faults = append(faults, "the chain does not verify: "+mark(markError, env.clean(err.Error())))
+		faults = append(faults, "the chain does not verify: "+mark(markError, env.errorText(err)))
 	}
 
 	if asked && len(faults) == 0 {
 		d.Status, d.timed = Warn, true
-		d.Evidence = "the server asks for a client certificate and none was sent, so it may refuse the connection"
+		d.Evidence = sentNoCertificate
 		return conn, d
 	}
 	left := leaf.NotAfter.Sub(now)
 	switch {
 	case len(faults) > 0:
 		if asked {
-			faults = append(faults, "the server asks for a client certificate")
+			faults = append(faults, asksCertificate)
 		}
 		d.Evidence = strings.Join(faults, "; ")
 	case left < expiryWarning:

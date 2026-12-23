@@ -3,7 +3,6 @@ package why
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -15,15 +14,19 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // maxAnswer is how much is read of a proxy's answer to CONNECT.
 const maxAnswer = 64 << 10
+
+// maxScrub is the longest text from a proxy that is searched for secrets, which takes time. A longer one
+// is not shown at all, as cutting it could leave a part of one.
+const maxScrub = 8 << 10
 
 // Proxy is an HTTP or HTTPS proxy to reach the target through.
 type Proxy struct {
@@ -88,36 +91,88 @@ func (p *Proxy) address() *url.URL {
 	return &url.URL{Scheme: "http", Host: net.JoinHostPort(p.host, strconv.Itoa(p.port)), User: p.user}
 }
 
-// secretsOf matches the password and the encoded credentials, in the forms that error text gives them.
+// secretsOf matches the password and the encoded credentials, in the forms that text from a proxy can
+// give them. nil when there is nothing to match.
 func secretsOf(p *Proxy) *regexp.Regexp {
 	secret, _ := p.user.Password()
 	if secret == "" {
 		secret = p.user.Username() // some proxies take a token as the user name
 	}
-	encoded := strings.TrimPrefix(p.authorization(), "Basic ")
 	quoted := strconv.Quote(secret)
+	encoded := strings.TrimRight(strings.TrimPrefix(p.authorization(), "Basic "), "=")
 	var forms []string
-	for _, s := range []string{
-		secret, quoted[1 : len(quoted)-1], url.QueryEscape(secret), url.PathEscape(secret), encoded, strings.TrimRight(encoded, "="),
-	} {
-		// As it is after the characters that are never printed are gone.
-		if s = Shorten(s, math.MaxInt); s != "" {
-			forms = append(forms, regexp.QuoteMeta(s))
+	// The encoded one first: it could begin with the password.
+	for _, s := range []string{encoded, quoted[1 : len(quoted)-1], secret} {
+		if form := anyForm(s); form != "" {
+			forms = append(forms, form)
 		}
 	}
-	// The longest first, so that nothing is left of it.
-	slices.SortFunc(forms, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	if len(forms) == 0 {
+		return nil
+	}
 	return regexp.MustCompile("(?i)" + strings.Join(forms, "|"))
 }
 
-// clean is the function clean for text that can come from a proxy, which may repeat what it was sent.
-// The secrets go before the text is cut, which could leave a part of one.
-func (e Env) clean(s string) string {
-	if e.Proxy != nil && e.Proxy.secrets != nil {
-		// Something is put in its place, so that the two sides do not make the secret again.
-		s = e.Proxy.secrets.ReplaceAllLiteralString(Shorten(s, math.MaxInt), "[removed]")
+// anyForm is a pattern for s with any of its characters behind a backslash, as in the names of a
+// certificate, or percent-encoded, as in a URL. Spaces can be fewer or gone, as in a header, and so are
+// the characters that are never printed.
+func anyForm(s string) string {
+	var b strings.Builder
+	gap := false
+	for len(s) > 0 {
+		r, size := utf8.DecodeRuneInString(s)
+		raw := s[:size]
+		s = s[size:]
+		if unicode.IsSpace(r) || Shorten(string(r), 1) == "" {
+			gap = b.Len() > 0
+			continue
+		}
+		if gap {
+			b.WriteString(`(?:\\*\s|\+|%[0-9a-f]{2})*`)
+			gap = false
+		}
+		b.WriteString(`\\*(?:` + regexp.QuoteMeta(string(r)) + "|")
+		for i := range len(raw) {
+			fmt.Fprintf(&b, "%%%02x", raw[i])
+		}
+		b.WriteString(")")
 	}
-	return clean(s)
+	return b.String()
+}
+
+// scrub takes the secrets out of text that can come from a proxy, which may repeat what it was sent. It
+// comes before anything that cuts the text, which could leave a part of one.
+func (e Env) scrub(s string) string {
+	if e.Proxy == nil || e.Proxy.secrets == nil {
+		return s
+	}
+	if len(s) > maxScrub {
+		return "[removed]"
+	}
+	// Something is put in its place, so that the two sides do not make the secret again.
+	return e.Proxy.secrets.ReplaceAllLiteralString(Shorten(s, math.MaxInt), "[removed]")
+}
+
+// clean is the function clean for such text.
+func (e Env) clean(s string) string { return clean(e.scrub(s)) }
+
+// errorText is the text of an error that can hold words of a proxy. With credentials it is only the
+// kind of error: the packages that make the text can cut the words anywhere, also in a secret.
+func (e Env) errorText(err error) string {
+	if e.Proxy == nil {
+		return clean(err.Error())
+	}
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "remote error" {
+		return clean(op.Error()) // a TLS alert, whose text is that of crypto/tls
+	}
+	if e.Proxy.secrets == nil {
+		return clean(err.Error())
+	}
+	if kind := kinds.FindString(clean(err.Error())); kind != "" {
+		return kind
+	}
+	return "details left out, as they could repeat the password"
 }
 
 // direct is true when a request to the target goes to the proxy as it is, without CONNECT.
@@ -186,7 +241,7 @@ func (p *Proxy) open(ctx context.Context, t Target, a netip.Addr, timeout time.D
 			conn.Close()
 			return nil, d
 		}
-		conn = secured
+		conn = &abrupt{secured, conn}
 	} else {
 		d.Status = OK
 	}
@@ -205,7 +260,7 @@ func (p *Proxy) open(ctx context.Context, t Target, a netip.Addr, timeout time.D
 	case errors.Is(err, errLongAnswer):
 		refused = err.Error()
 	case err != nil:
-		refused = "no usable answer to CONNECT: " + mark(markError, env.clean(err.Error()))
+		refused = "no usable answer to CONNECT: " + mark(markError, env.errorText(err))
 	case code < 200 || code > 299:
 		refused = p.refusal(code)
 	}
@@ -266,6 +321,15 @@ func (p *Proxy) connect(conn net.Conn, to string) (net.Conn, int, error) {
 	early, _ := br.Peek(br.Buffered())
 	return &tunnel{conn, io.MultiReader(bytes.NewReader(early), conn)}, res.StatusCode, nil
 }
+
+// abrupt closes the connection below TLS. A tls.Conn says goodbye when it closes, and waits to do so for a
+// write that a proxy which reads nothing can hold up for ever.
+type abrupt struct {
+	net.Conn
+	raw net.Conn
+}
+
+func (c *abrupt) Close() error { return c.raw.Close() }
 
 type tunnel struct {
 	net.Conn
@@ -336,6 +400,8 @@ func proxyVerdict(c Check, t Target) string {
 			return "The proxy did not open a connection to the target: " + evidence + "."
 		case strings.HasPrefix(evidence, "no answer to CONNECT"):
 			return "The proxy did not answer the request to connect to the target. Likely: the proxy is waiting for a target that does not answer, or the port is not an HTTP proxy."
+		case wantsCertificate(evidence):
+			return needsCertificate + evidence + "."
 		case strings.HasPrefix(evidence, "no usable answer"), evidence == errLongAnswer.Error():
 			return "The proxy did not answer as an HTTP proxy does: " + evidence + ". Likely: the port is not an HTTP proxy, or it takes https:// and not http://."
 		case strings.HasPrefix(evidence, "handshake failed"):
@@ -357,6 +423,9 @@ func proxyVerdict(c Check, t Target) string {
 		return "The target gave no answer through the proxy. Likely: the target is slow, stuck or down, or the proxy cannot reach it."
 	}
 	if c.Name == "http" && direct(t) {
+		if strings.HasPrefix(evidence, "no response: ") && strings.Contains(evidence, "certificate required") {
+			return needsCertificate + evidence + "."
+		}
 		for _, code := range []string{"502 ", "503 ", "504 "} {
 			if strings.HasPrefix(evidence, code) {
 				return "The proxy or the server sent this error: " + evidence + ". Likely: the proxy cannot reach the server, or the application behind the server is failing."
@@ -364,6 +433,13 @@ func proxyVerdict(c Check, t Target) string {
 		}
 	}
 	return ""
+}
+
+const needsCertificate = "The proxy refuses connections without a client certificate, and why has none to send: "
+
+// wantsCertificate is true for a failure with a proxy that asked for a client certificate.
+func wantsCertificate(evidence string) bool {
+	return strings.HasSuffix(evidence, "; "+asksCertificate) || strings.HasSuffix(evidence, "; "+sentNoCertificate)
 }
 
 // refusalVerdict is the sentence for what refusal gives, and for a name that was not sent.

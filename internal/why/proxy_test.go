@@ -4,11 +4,19 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/netip"
@@ -425,6 +433,13 @@ func TestProxyHugeHeaders(t *testing.T) {
 
 func TestProxyEchoesPassword(t *testing.T) {
 	encoded := base64.StdEncoding.EncodeToString([]byte("user:" + proxySecret))
+	for _, password := range []string{"hunter2secret?x", "hunter2secret#x", "hunter2secret@x"} {
+		p := startProxy(t, "127.0.0.1:0", nil, "", says("HTTP/1.1 302 Found\r\nLocation: /"+password+"\r\n\r\n"))
+		out := printed(check(t, "http://nas", proxyEnv(t, p.url("http", url.UserPassword("user", password).String()+"@"))))
+		if strings.Contains(out, "hunter2") || strings.Contains(out, "secret") {
+			t.Errorf("%q printed: %s", password, out)
+		}
+	}
 	quoted := strings.Trim(strconv.Quote(proxySecret), `"`)
 	secrets := []string{proxySecret, quoted, encoded, strings.TrimRight(encoded, "="), url.QueryEscape(proxySecret), "s3cr3t"}
 	all := strings.Join([]string{proxySecret, encoded, url.QueryEscape(proxySecret), "s3\x01cr3t\"pass"}, " ")
@@ -491,6 +506,18 @@ func TestProxyClean(t *testing.T) {
 	}
 	if got := (Env{Proxy: p}).clean("a\xff\xfeb"); strings.Contains(got, "\ufffd") {
 		t.Errorf("%q", got)
+	}
+	// A long one, such as a token.
+	long := strings.Repeat("aB3-", 500)
+	if p, err = ParseProxy("http://user:" + long + "@proxy.lan"); err != nil {
+		t.Fatal(err)
+	}
+	if got := (Env{Proxy: p}).clean("x" + long + "y"); got != "x[removed]y" {
+		t.Errorf("%q", got)
+	}
+	start := time.Now()
+	if got := (Env{Proxy: p}).clean(strings.Repeat(long, 1000)); got != "[removed]" || time.Since(start) > time.Second {
+		t.Errorf("%q after %s", got, time.Since(start))
 	}
 	if got := (Env{}).clean("abc"); got != "abc" {
 		t.Errorf("without a proxy: %q", got)
@@ -736,5 +763,231 @@ func TestProxyEarlyBytes(t *testing.T) {
 	}
 	if got, _ := io.ReadAll(conn); !bytes.Equal(got, []byte("hello there")) {
 		t.Errorf("got %q", got)
+	}
+}
+
+// keyUpdater writes TLS 1.3 records of its own after a server's handshake, which crypto/tls does not offer.
+type keyUpdater struct {
+	w      io.Writer
+	secret []byte
+	aead   cipher.AEAD
+	iv     []byte
+	seq    uint64
+}
+
+func expandLabel(secret []byte, label string, n int) []byte {
+	label = "tls13 " + label
+	info := append([]byte{0, byte(n), byte(len(label))}, label...)
+	out, err := hkdf.Expand(sha256.New, secret, string(append(info, 0)), n)
+	if err != nil {
+		panic(err)
+	}
+	return out
+}
+
+func (k *keyUpdater) use(secret []byte, seq uint64) {
+	block, err := aes.NewCipher(expandLabel(secret, "key", 16))
+	if err != nil {
+		panic(err)
+	}
+	k.aead, _ = cipher.NewGCM(block)
+	k.secret, k.iv, k.seq = secret, expandLabel(secret, "iv", 12), seq
+}
+
+func (k *keyUpdater) record(kind byte, body []byte) []byte {
+	nonce := bytes.Clone(k.iv)
+	for i := range 8 {
+		nonce[4+i] ^= byte(k.seq >> (56 - 8*i))
+	}
+	k.seq++
+	head := []byte{23, 3, 3, 0, byte(len(body) + 1 + 16)}
+	return append(head, k.aead.Seal(nil, nonce, append(bytes.Clone(body), kind), head)...)
+}
+
+// flood asks for a key update without end, with a byte of text after every ten, and reads nothing.
+func (k *keyUpdater) flood(text func(int) byte) {
+	for i := 0; ; i++ {
+		var out []byte
+		for range 10 {
+			out = append(out, k.record(22, []byte{24, 0, 0, 1, 1})...)
+			k.use(expandLabel(k.secret, "traffic upd", 32), 0)
+		}
+		if _, err := k.w.Write(append(out, k.record(23, []byte{text(i)})...)); err != nil {
+			return
+		}
+	}
+}
+
+// A proxy whose certificate is good fills the way back with replies to key updates, so that a write of
+// this side blocks, and with it a polite close.
+func TestProxyKeyUpdateFlood(t *testing.T) {
+	a := newAuthority(t)
+	cert := *proxyCert(t, a, "proxy.lan")
+	for _, c := range []struct{ target, before string }{
+		{"tls://nas", "HTTP/1.1 200 OK\r\n\r\n"},
+		{"https://nas", "HTTP/1.1 200 OK\r\n\r\n"},
+		{"http://nas", "HTTP/1.1 200 OK\r\nX: "},
+		{"nas:22", "HTTP/1.1 200 OK\r\nX: "}, // during CONNECT
+	} {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		go func() {
+			for {
+				raw, err := l.Accept()
+				if err != nil {
+					return
+				}
+				go func() {
+					defer raw.Close()
+					raw.(*net.TCPConn).SetReadBuffer(2048)
+					var log bytes.Buffer
+					conn := tls.Server(raw, &tls.Config{Certificates: []tls.Certificate{cert}, SessionTicketsDisabled: true, KeyLogWriter: &log})
+					if _, err := http.ReadRequest(bufio.NewReader(conn)); err != nil {
+						return
+					}
+					if conn.ConnectionState().CipherSuite != tls.TLS_AES_128_GCM_SHA256 {
+						t.Error("another cipher suite, so nothing was tested")
+						return
+					}
+					io.WriteString(conn, c.before)
+					k := &keyUpdater{w: raw}
+					for line := range strings.Lines(log.String()) {
+						if f := strings.Fields(line); f[0] == "SERVER_TRAFFIC_SECRET_0" {
+							secret, _ := hex.DecodeString(f[2])
+							k.use(secret, 1)
+						}
+					}
+					k.flood(func(i int) byte {
+						// A TLS record that takes long to arrive, or a long header.
+						if start := "\x16\x03\x03\x40\x00\x02\x00\x3f\xf0"; !strings.Contains(c.before, "X: ") {
+							if i < len(start) {
+								return start[i]
+							}
+							return 0
+						}
+						return 'a'
+					})
+				}()
+			}
+		}()
+		env := proxyEnv(t, "https://proxy.lan:"+strconv.Itoa(l.Addr().(*net.TCPAddr).Port))
+		env.Roots = a.pool
+		target, _ := ParseTarget(c.target)
+		done := make(chan Result, 1)
+		start := time.Now()
+		go func() { done <- Run(context.Background(), target, 2*time.Second, env) }()
+		select {
+		case r := <-done:
+			if took := time.Since(start); took > 6*time.Second {
+				t.Errorf("%s: took %s", c.target, took)
+			}
+			if r.ExitCode() != 1 {
+				t.Errorf("%s: no failure\n%s", c.target, printed(r))
+			}
+			t.Logf("%s: %s\n%s", c.target, time.Since(start), printed(r))
+		case <-time.After(20 * time.Second):
+			t.Errorf("%s: hangs", c.target)
+		}
+	}
+}
+
+// Passwords that the code which reads an answer cuts, escapes or joins.
+func TestProxyEchoesAwkwardPassword(t *testing.T) {
+	for _, password := range []string{
+		"hunter2secret?x", "hunter2secret#x", "hunter2secret@x", "?hunter2secret", "//hunter2@secret",
+		"hunter2,secret+1", `hunter2"sec\ret`, "hunter2 secret", " hunter2secret ", "hunter2  secret", "hunter2\tsecret", "hunter2;<secret>!",
+	} {
+		user := url.UserPassword("user", password).String() + "@"
+		encoded := base64.StdEncoding.EncodeToString([]byte("user:" + password))
+		safe := func(name string, r Result, target string) {
+			t.Helper()
+			parsed, _ := ParseTarget(target)
+			out := printed(r) + printed(Redact(r, parsed))
+			for _, part := range []string{"hunter2", "secret", encoded[:12]} {
+				if strings.Contains(out, part) {
+					t.Errorf("%q, %s: printed %q:\n%s", password, name, part, out)
+				}
+			}
+		}
+		for name, answer := range map[string]string{
+			"location": "HTTP/1.1 302 Found\r\nLocation: /" + password + "\r\n\r\n",
+			"escaped":  "HTTP/1.1 302 Found\r\nLocation: /" + url.PathEscape(password) + "/" + encoded + "\r\n\r\n",
+			"folded":   "HTTP/1.1 302 Found\r\nLocation: /" + strings.ReplaceAll(password, " ", "\r\n ") + "\r\n\r\n",
+			"status":   "HTTP/1.1 " + password + "\r\n\r\n",
+			"first":    password + "\r\n\r\n",
+			"header":   "HTTP/1.1 200 OK\r\n" + password + "\r\n\r\n",
+		} {
+			p := startProxy(t, "127.0.0.1:0", nil, "", says(answer))
+			env := proxyEnv(t, p.url("http", user))
+			safe(name, check(t, "http://nas", env), "http://nas")
+			safe(name+", CONNECT", check(t, "https://nas", env), "https://nas")
+		}
+
+		// The issuer and the common name of the certificate that the proxy shows for the target.
+		a := newAuthority(t)
+		for _, name := range []string{password, "x" + password, encoded} {
+			subject := pkix.Name{CommonName: name, Organization: []string{name}}
+			cert, key := certificate(t, &x509.Certificate{SerialNumber: big.NewInt(3), Subject: subject,
+				NotBefore: testNow.AddDate(0, -1, 0), NotAfter: testNow.AddDate(1, 0, 0)}, nil, nil)
+			backend := tlsAddr(t, tls.Certificate{Certificate: [][]byte{cert.Raw}, PrivateKey: key})
+			env := proxyEnv(t, startProxy(t, "127.0.0.1:0", nil, backend, nil).url("http", user))
+			env.Roots = a.pool
+			r := check(t, "tls://nas", env)
+			want(t, find(r, "tls"), Fail, "the issuer is not trusted", "only CN")
+			safe("issuer", r, "tls://nas")
+		}
+	}
+}
+
+func TestProxyErrorKindOnly(t *testing.T) {
+	p := startProxy(t, "127.0.0.1:0", nil, "", says("HTTP/1.1 hello there\r\n\r\n"))
+	for user, evidence := range map[string]string{
+		"":     `no usable answer to CONNECT: malformed HTTP status code "hello"`,
+		"u:p@": "no usable answer to CONNECT: malformed HTTP",
+	} {
+		if e := find(check(t, "https://nas", proxyEnv(t, p.url("http", user))), "proxy").Evidence; e != evidence {
+			t.Errorf("%q", e)
+		}
+	}
+}
+
+func TestProxyWantsClientCertificate(t *testing.T) {
+	a := newAuthority(t)
+	for _, version := range []uint16{tls.VersionTLS12, tls.VersionTLS13} {
+		l, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{*proxyCert(t, a, "proxy.lan")},
+			ClientAuth: tls.RequireAnyClientCert, MaxVersion: version})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				go func() {
+					c.(*tls.Conn).Handshake()
+					time.Sleep(200 * time.Millisecond) // so that the alert is read before a reset
+					c.Close()
+				}()
+			}
+		}()
+		for _, user := range []string{"", "u:p@"} {
+			for _, target := range []string{"https://nas", "http://nas"} {
+				env := proxyEnv(t, "https://"+user+"proxy.lan:"+strconv.Itoa(l.Addr().(*net.TCPAddr).Port))
+				env.Roots = a.pool
+				r := check(t, target, env)
+				parsed, _ := ParseTarget(target)
+				for _, r := range []Result{r, Redact(r, parsed)} {
+					if !strings.HasPrefix(r.Verdict, "The proxy refuses connections without a client certificate") {
+						t.Errorf("%x %s: %s", version, target, printed(r))
+					}
+				}
+			}
+		}
 	}
 }
