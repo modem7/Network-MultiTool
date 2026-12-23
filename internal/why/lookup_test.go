@@ -138,15 +138,14 @@ func TestLookupBothSilent(t *testing.T) {
 
 // The real Env asks each type too, not only lookupVia.
 func TestSystemLookupAsksEachType(t *testing.T) {
-	saved := net.DefaultResolver
-	t.Cleanup(func() { net.DefaultResolver = saved })
+	// Its fields are set, not the variable: every dial reads that, so writing it would be a race.
+	preferGo, dial := net.DefaultResolver.PreferGo, net.DefaultResolver.Dial
+	t.Cleanup(func() { net.DefaultResolver.PreferGo, net.DefaultResolver.Dial = preferGo, dial })
 	for _, pair := range [][2]string{{servfail, empty}, {empty, servfail}} {
 		server := typedDNS(t, pair[0], pair[1])
-		net.DefaultResolver = &net.Resolver{
-			PreferGo: true,
-			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, network, server)
-			},
+		net.DefaultResolver.PreferGo = true
+		net.DefaultResolver.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, server)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		got, err := SystemEnv().Lookup(ctx, "nas.test.")
