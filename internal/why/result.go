@@ -65,11 +65,15 @@ func WriteText(w io.Writer, r Result) {
 	for _, n := range r.Notes {
 		fmt.Fprintf(w, "note  %s\n", n)
 	}
+	width := 7 // of the name column, with a space after the longest name
 	for _, c := range r.Checks {
-		fmt.Fprintf(w, "%-6s%-7s%s\n", label(c.Status), c.Name, c.Evidence)
+		width = max(width, len(c.Name)+1)
+	}
+	for _, c := range r.Checks {
+		fmt.Fprintf(w, "%-6s%-*s%s\n", label(c.Status), width, c.Name, c.Evidence)
 		if len(c.Details) > 1 {
 			for _, d := range c.Details {
-				fmt.Fprintf(w, "             %-6s%s  %s\n", label(d.Status), d.Address, d.Evidence)
+				fmt.Fprintf(w, "%*s%-6s%s  %s\n", 6+width, "", label(d.Status), d.Address, d.Evidence)
 			}
 		}
 	}

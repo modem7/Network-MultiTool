@@ -146,3 +146,14 @@ func TestLookupVia(t *testing.T) {
 		t.Errorf("got %v, %v", got, err)
 	}
 }
+
+func TestCompareColumns(t *testing.T) {
+	var out strings.Builder
+	WriteText(&out, check(t, "nas", compareEnv(fakeEnv("192.0.2.1", "192.0.2.2"), []string{"192.0.2.1"}, nil)))
+	text := out.String()
+	for _, line := range []string{"ok    dns     nas ->", "ok    compare " + other + " agrees", "\n              ok    192.0.2.1"} {
+		if !strings.Contains(text, line) {
+			t.Errorf("no %q in\n%s", line, text)
+		}
+	}
+}
