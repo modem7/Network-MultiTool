@@ -78,15 +78,12 @@ func (l layout) row(cursor string, r *row, color bool) string {
 		if r.running {
 			text = "..."
 		} else {
-			for _, c := range r.result.Checks {
-				if c.Name != name {
-					continue
-				}
+			if c, changed, ran := r.cell(name); ran {
 				text = string(c.Status)
 				if c.Status == why.Fail {
 					text = "FAIL"
 				}
-				if r.changed(c) {
+				if changed {
 					text += "*"
 				}
 				if color {
@@ -100,6 +97,21 @@ func (l layout) row(cursor string, r *row, color bool) string {
 		s += r.at.Format("15:04:05")
 	}
 	return s
+}
+
+// cell gives the check a column shows, and whether anything behind the column changed. STARTTLS has no
+// column of its own: its failure, or its warning unless tls failed, shows as tls, which it runs before.
+func (r *row) cell(column string) (shown why.Check, changed, ran bool) {
+	for _, c := range r.result.Checks {
+		if c.Name != column && (column != "tls" || c.Name != "starttls") {
+			continue
+		}
+		changed, ran = changed || r.changed(c), true
+		if shown.Status != why.Fail && (shown.Status != why.Warn || c.Status == why.Fail) {
+			shown = c
+		}
+	}
+	return shown, changed, ran
 }
 
 func failedAt(r *row) string {

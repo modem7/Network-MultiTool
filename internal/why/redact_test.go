@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -212,4 +213,36 @@ func TestRedactKeepsOnlyTLSAlerts(t *testing.T) {
 			t.Errorf("%q kept as %q, want %q", said, got, want)
 		}
 	}
+}
+
+func TestRedactSTARTTLS(t *testing.T) {
+	a := newAuthority(t)
+	env := fakeEnv("127.0.0.1")
+	env.Roots = a.pool
+	for what, c := range map[string]struct {
+		plain script
+		shows string
+	}{
+		"refusal":     {hold("554 go away from relay.acme.lan\r\n"), "STARTTLS refused: 554 details hidden"},
+		"certificate": {goodScripts(t)["smtp"], "certificate is not for host-1 (it names hidden)"},
+	} {
+		cert := goodCert(t, a)
+		port, _, err := serveSTARTTLS(t, "127.0.0.1:0", cert, c.plain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := "smtp://mail.acme.lan:" + strconv.Itoa(port)
+		r := check(t, target, env)
+		got := encoded(t, target, r)
+		leaf, err := x509.ParseCertificate(cert.Certificate[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if what == "certificate" {
+			shows(t, find(r, "tls").Evidence, leaf.DNSNames...)
+		}
+		hides(t, got, append([]string{"acme", "go away", "relay"}, leaf.DNSNames...)...)
+		shows(t, got, `"target":"smtp://host-1:`+strconv.Itoa(port)+`"`, c.shows)
+	}
+	shows(t, encoded(t, "smtp://mail.acme.lan", Result{}), `"target":"smtp://host-1"`)
 }

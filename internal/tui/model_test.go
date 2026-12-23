@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -492,4 +493,37 @@ func TestNarrowTerminalKeepsTheHost(t *testing.T) {
 	drive(m, tea.WindowSizeMsg{Width: 40, Height: 24})
 	shows(t, screen(m), "nas.", "db.l")
 	lacks(t, screen(m), "https:")
+}
+
+func TestSTARTTLSShowsInTheTLSColumn(t *testing.T) {
+	up := []string{"dns ok", "route ok", "tcp ok"}
+	with := func(starttls, tls string) why.Result {
+		return result("v", append(slices.Clone(up), "starttls "+starttls, "tls "+tls)...)
+	}
+	for _, c := range []struct{ starttls, tls, want string }{
+		{"fail", "skip", "FAIL"},
+		{"warn", "ok", "warn"},
+		{"warn", "fail", "FAIL"},
+		{"warn", "warn", "warn"},
+		{"ok", "warn", "warn"},
+		{"skip", "skip", "skip"},
+	} {
+		m := board(t, map[string][]why.Result{"smtp://nas": {with(c.starttls, c.tls)}}, "smtp://nas")
+		wantRow(t, m, "smtp://nas", "> smtp://nas ok ok ok "+c.want+" - 14:03:12")
+		lacks(t, line(screen(m), "target"), "starttls")
+	}
+}
+
+func TestSTARTTLSChangeMarksTheTLSColumn(t *testing.T) {
+	m := board(t, map[string][]why.Result{"smtp://nas": {
+		result("v", "starttls ok", "tls ok"),
+		result("v", "starttls warn", "tls ok"),
+		result("v", "starttls ok", "tls ok"),
+	}}, "smtp://nas")
+	drive(m, key("r"))
+	wantRow(t, m, "smtp://nas", "> smtp://nas - - - warn* - 14:03:12")
+	drive(m, key("r"))
+	wantRow(t, m, "smtp://nas", "> smtp://nas - - - ok* - 14:03:12")
+	drive(m, key("enter"))
+	shows(t, screen(m), "starttls evidence", "changed: starttls was warn")
 }

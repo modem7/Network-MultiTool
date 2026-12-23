@@ -2,13 +2,16 @@ package why
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"net"
 	"net/netip"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -497,5 +500,57 @@ func TestParseDefaultRoutesNotAWayOut(t *testing.T) {
 		{"dst":"default","via":{"family":"inet6","host":"fe80::2"},"dev":"eth0"}]`))
 	if err != nil || len(got) != 1 || got[0].Gateway != "fe80::2%eth0" {
 		t.Errorf("got %+v %v", got, err)
+	}
+}
+
+func TestWatchSTARTTLSTimings(t *testing.T) {
+	a := newAuthority(t)
+	port, _, err := serveSTARTTLS(t, "127.0.0.1:0", goodCert(t, a), goodScripts(t)["smtp"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	env := watchEnv()
+	env.Roots = a.pool
+	rounds := 0
+	env.Reload = func() Env {
+		if rounds++; rounds == 2 {
+			cancel()
+		}
+		return env
+	}
+	parsed, _ := ParseTarget("smtp://127.0.0.1:" + strconv.Itoa(port))
+	var events []Event
+	Watch(ctx, parsed, WatchOptions{Interval: time.Millisecond, Timeout: time.Second}, env,
+		func(e Event) { events = append(events, e) })
+	var timed []string
+	for _, x := range events[len(events)-1].Timings {
+		if x.AverageMS != nil && x.Check == "starttls" {
+			timed = append(timed, x.Check)
+		}
+	}
+	if len(timed) != 1 {
+		t.Errorf("stop: %+v", events[len(events)-1].Timings)
+	}
+}
+
+func TestWatcherRefusalWordingIsNoChange(t *testing.T) {
+	var round atomic.Int32
+	port, _, err := serveSTARTTLS(t, "127.0.0.1:0", tls.Certificate{}, func(c net.Conn) bool {
+		return hold("554 try later, ticket " + strconv.Itoa(int(round.Load())) + "\r\n")(c)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, _ := ParseTarget("smtp://127.0.0.1:" + strconv.Itoa(port))
+	w := newWatcher(parsed, false)
+	for i := range 2 {
+		round.Store(int32(i))
+		r := Round(context.Background(), parsed, time.Second, watchEnv())
+		shows(t, find(r, "starttls").Evidence, "ticket "+strconv.Itoa(i))
+		events := w.add(testNow, r)
+		if i > 0 && len(events) != 0 {
+			t.Errorf("events: %+v", events)
+		}
 	}
 }

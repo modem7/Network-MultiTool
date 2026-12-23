@@ -172,6 +172,14 @@ func parse(s string) (why.Target, error) {
 	if strings.ContainsAny(s, "@?#") {
 		return why.Target{}, errors.New("a target here may not hold a user name, password, query or fragment")
 	}
+	// The other schemes of why, such as smtp://, are not for agents.
+	if scheme, _, found := strings.Cut(s, "://"); found {
+		switch strings.ToLower(scheme) {
+		case "http", "https", "tls":
+		default:
+			return why.Target{}, errors.New("give an http://, https:// or tls:// URL, host:port or a host")
+		}
+	}
 	return why.ParseTarget(s)
 }
 

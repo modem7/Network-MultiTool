@@ -24,9 +24,15 @@ func verdict(r Result, t Target) string {
 			case strings.Contains(c.Evidence, "refused"):
 				return "Nothing is listening on the port, or a firewall rejects it. Likely: the service is stopped or on another port."
 			case strings.Contains(c.Evidence, "timed out"):
-				return "No answer on the port. Likely: a firewall drops it, or the host is down."
+				silent := "No answer on the port. Likely: a firewall drops it, or the host is down."
+				if t.Port == 25 {
+					silent += " Many networks block outbound port 25."
+				}
+				return silent
 			}
 			return "The port could not be reached: " + c.Evidence + "."
+		case "starttls":
+			return "The port opens but STARTTLS did not work: " + c.Evidence + ". Likely: the server does not have it switched on, or something on the way is removing or blocking it."
 		case "tls":
 			switch {
 			case strings.Contains(c.Evidence, "client certificate") && strings.Contains(c.Evidence, "handshake failed"):
