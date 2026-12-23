@@ -78,3 +78,45 @@ func TestWatchHostStillTestable(t *testing.T) {
 		t.Errorf("%d %q %q", code, out.String(), errOut.String())
 	}
 }
+
+func TestWatchSlowUsage(t *testing.T) {
+	for _, value := range []string{"0", "-1s", "100us", "1500us", "x"} {
+		// Given before and after the target, and each must be refused.
+		for _, args := range [][]string{{"--slow", value, "a"}, {"a", "--slow=" + value}} {
+			code, out, errOut := watching(append(args, "--for", "100ms")...)
+			if code != 2 || out != "" || errOut == "" {
+				t.Errorf("%v: code %d, out %q, stderr %q", args, code, out, errOut)
+			}
+		}
+	}
+	var out, errOut strings.Builder
+	if code := run([]string{"--slow", "1s", "a"}, &out, &errOut, watchable()); code != 2 {
+		t.Errorf("plain why took --slow: code %d", code)
+	}
+	if _, help, _ := watching("--help"); !strings.Contains(help, "--slow DURATION") {
+		t.Errorf("--slow is not in the usage: %q", help)
+	}
+}
+
+func TestWatchSlow(t *testing.T) {
+	args := []string{"192.0.2.1", "--json", "--for", "1500ms", "--interval", "1s", "--timeout", "100ms"}
+	without, _, _ := watching(args...)
+	code, out, errOut := watching(append(args, "--slow", "1h")...)
+	if code != without {
+		t.Errorf("code %d, without --slow %d, stderr %q", code, without, errOut)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	var stop why.Event
+	for _, line := range lines {
+		stop = why.Event{}
+		if err := json.Unmarshal([]byte(line), &stop); err != nil {
+			t.Fatalf("%q: %v", line, err)
+		}
+		if stop.Event == "slow" {
+			t.Errorf("slow under a 1h limit: %s", line)
+		}
+	}
+	if stop.Event != "stop" || len(stop.Timings) == 0 {
+		t.Errorf("last line: %s", lines[len(lines)-1])
+	}
+}

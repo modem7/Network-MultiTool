@@ -36,6 +36,7 @@ TARGET is a URL (http, https or tls), host:port or a bare host.
   --compare-dns SERVER  also ask this DNS server (an IP address) for the name; not for watch or tui
   --interval DURATION time between rounds of a watch (default 10s, at least 1s)
   --for DURATION      end a watch after this long (default: at Ctrl-C)
+  --slow DURATION     in a watch, print when a check starts and stops taking longer than this
 
 Exit code: 0 no failure, 1 a check failed, 2 wrong usage.
 `

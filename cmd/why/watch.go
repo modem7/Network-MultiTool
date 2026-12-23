@@ -25,6 +25,7 @@ func watch(args []string, stdout, stderr io.Writer, env why.Env) int {
 	timeout := fs.Duration("timeout", 5*time.Second, "")
 	interval := fs.Duration("interval", 10*time.Second, "")
 	length := fs.Duration("for", 0, "")
+	slow := fs.Duration("slow", 0, "")
 
 	var targets []string
 	for {
@@ -43,6 +44,15 @@ func watch(args []string, stdout, stderr io.Writer, env why.Env) int {
 	}
 	if len(targets) != 1 || *timeout <= 0 || *interval < time.Second || *length < 0 {
 		fmt.Fprintf(stderr, "why: watch needs one target, a positive timeout and an interval of at least 1s\n%s", usage)
+		return 2
+	}
+	// Left out it is 0, which is off; given, it must be a limit the output can state in ms.
+	badSlow := false
+	fs.Visit(func(f *flag.Flag) {
+		badSlow = badSlow || f.Name == "slow" && (*slow < time.Millisecond || *slow%time.Millisecond != 0)
+	})
+	if badSlow {
+		fmt.Fprintf(stderr, "why: --slow needs a whole number of milliseconds, at least 1ms\n%s", usage)
 		return 2
 	}
 	target, err := why.ParseTarget(targets[0])
@@ -67,7 +77,7 @@ func watch(args []string, stdout, stderr io.Writer, env why.Env) int {
 	enc := json.NewEncoder(stdout)
 	enc.SetEscapeHTML(false)
 	var failure error
-	failed := why.Watch(ctx, target, why.WatchOptions{Interval: *interval, Timeout: *timeout, Redact: *redact}, env,
+	failed := why.Watch(ctx, target, why.WatchOptions{Interval: *interval, Timeout: *timeout, Redact: *redact, Slow: *slow}, env,
 		func(e why.Event) {
 			if !*asJSON {
 				why.WriteEvent(stdout, e)

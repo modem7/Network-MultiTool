@@ -344,3 +344,36 @@ func TestWatchStopCarriesTimings(t *testing.T) {
 		t.Errorf("stop: %+v", last)
 	}
 }
+
+func TestSlowAndStopJSON(t *testing.T) {
+	marshal := func(e Event) map[string]any {
+		t.Helper()
+		out, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(out, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	ms, average, worst, rounds, changes := int64(812), int64(61), int64(812), 25, 1
+
+	slow := marshal(Event{Schema: 1, Time: stamp(testNow), Event: "slow", Check: "tcp", MS: &ms, LimitMS: 500})
+	want := map[string]any{"schema": 1.0, "time": stamp(testNow), "event": "slow", "check": "tcp",
+		"ms": 812.0, "limit_ms": 500.0}
+	if !reflect.DeepEqual(slow, want) {
+		t.Errorf("slow: %v", slow)
+	}
+
+	stop := marshal(Event{Schema: 1, Time: stamp(testNow), Event: "stop", Rounds: &rounds, Changes: &changes,
+		Timings: []Timing{{Check: "tcp", Lost: 2, AverageMS: &average, WorstMS: &worst}, {Check: "tls", Lost: 25}}})
+	timings := []any{
+		map[string]any{"check": "tcp", "lost": 2.0, "average_ms": 61.0, "worst_ms": 812.0},
+		map[string]any{"check": "tls", "lost": 25.0}, // never succeeded, so no times
+	}
+	if !reflect.DeepEqual(stop["timings"], timings) {
+		t.Errorf("stop: %v", stop)
+	}
+}

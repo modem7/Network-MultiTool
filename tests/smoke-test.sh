@@ -284,13 +284,14 @@ check_why() {
 check_watch() {
   start || { fail watch "did not start"; return; }
   # The image's own certificate is self-signed, so tls fails and the exit code is 1.
-  _out=$(docker exec "$NAME" why watch --json --for 6s --interval 1s --timeout 1s https://localhost:443/)
+  _out=$(docker exec "$NAME" why watch --json --for 6s --interval 1s --timeout 1s --slow 1ms https://localhost:443/)
   _status=$?
   # shellcheck disable=SC2016
   if [ "$_status" = 1 ] && printf '%s\n' "$_out" | docker exec -i "$NAME" jq -es \
     '.[0].event == "start" and .[-1].event == "stop" and .[-1].rounds >= 2
       and (map(select(.check == "gateway"))[0].status == "ok")
-      and (map(select(.check == "resolver")) | length) == 1' >/dev/null; then
+      and (map(select(.check == "resolver" and (.event == "state" or .event == "change"))) | length) == 1
+      and (.[-1].timings | map(.check) | index("tcp") != null)' >/dev/null; then
     pass watch
   else
     fail watch "exit $_status: $_out"
