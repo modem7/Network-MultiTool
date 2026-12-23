@@ -6,6 +6,7 @@ set -u
 IMAGE=${1:?usage: smoke-test.sh IMAGE VARIANT}
 VARIANT=${2:?usage: smoke-test.sh IMAGE VARIANT}
 NAME="nm-smoke-$$"
+MTU="nm-smoke-mtu-$$"
 TMP=$(mktemp -d)
 FAILED=0
 
@@ -17,6 +18,7 @@ esac
 # shellcheck disable=SC2329 # run by the trap below
 cleanup() {
   docker rm -f "$NAME" >/dev/null 2>&1
+  mtu_cleanup
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -418,6 +420,83 @@ check_why_link() {
   esac
 }
 
+mtu_cleanup() {
+  docker rm -f "$MTU-client" "$MTU-router" "$MTU-server" >/dev/null 2>&1
+  docker network rm "$MTU-near" "$MTU-far" >/dev/null 2>&1
+}
+
+# mtu_address CONTAINER NETWORK
+mtu_address() {
+  docker inspect -f "{{(index .NetworkSettings.Networks \"$MTU-$2\").IPAddress}}" "$MTU-$1"
+}
+
+# A client and a silent server on two networks, with a router between them. The two talk from
+# addresses of their own (CLIENT and SERVER) because Docker can drop its own containers' addresses
+# when they come from another network.
+mtu_path() {
+  docker network create "$MTU-near" >/dev/null && docker network create "$MTU-far" >/dev/null \
+    && docker run -d --name "$MTU-router" --network "$MTU-near" --cap-add NET_ADMIN \
+      --sysctl net.ipv4.ip_forward=1 "$IMAGE" sleep 600 >/dev/null \
+    && docker network connect "$MTU-far" "$MTU-router" \
+    && docker run -d --name "$MTU-client" --network "$MTU-near" --cap-add NET_ADMIN "$IMAGE" sleep 600 >/dev/null \
+    && docker run -d --name "$MTU-server" --network "$MTU-far" --cap-add NET_ADMIN "$IMAGE" nc -lk 8443 >/dev/null \
+    && docker exec "$MTU-client" ip address add "$CLIENT/32" dev lo \
+    && docker exec "$MTU-server" ip address add "$SERVER/32" dev lo \
+    && docker exec "$MTU-client" ip route add "$SERVER" via "$(mtu_address router near)" src "$CLIENT" \
+    && docker exec "$MTU-server" ip route add "$CLIENT" via "$(mtu_address router far)" src "$SERVER" \
+    && mtu_route "$CLIENT" client near && mtu_route "$SERVER" server far || return 1
+  _i=0
+  until docker exec "$MTU-server" sh -c 'ss -ltn | grep -q :8443'; do
+    _i=$((_i + 1))
+    [ "$_i" -lt 10 ] || return 1
+    sleep 1
+  done
+}
+
+# mtu_route ADDRESS CONTAINER NETWORK [mtu lock BYTES]: the router's way to one end.
+mtu_route() {
+  _address=$1
+  _via=$(mtu_address "$2" "$3")
+  shift 3
+  docker exec "$MTU-router" ip route replace "$_address" via "$_via" "$@"
+}
+
+# mtu_says CHECK_NAME WANTED: the status and evidence of the mtu check begin with WANTED.
+mtu_says() {
+  _out=$(docker exec "$MTU-client" why --json --timeout 2s "tls://$SERVER:8443" 2>&1)
+  _status=$?
+  _mtu=$(printf '%s' "$_out" | docker exec -i "$MTU-client" jq -r \
+    '.checks[] | select(.name == "mtu") | .status + ": " + .evidence' 2>/dev/null)
+  case "$_status $_mtu" in
+    "1 $2"*) pass "$1 ($_mtu)" ;;
+    *) fail "$1" "exit $_status: $_out" ;;
+  esac
+}
+
+# "why" measures the path MTU when a handshake gets no answer. The smaller path is a locked route MTU
+# on the router, so the router says what is too big. A smaller link MTU would drop it in silence.
+check_why_mtu() {
+  CLIENT=198.51.100.1
+  SERVER=203.0.113.1
+  if ! _out=$(mtu_path 2>&1); then
+    fail why-mtu "cannot set up the routed path: $_out"
+    mtu_cleanup
+    return
+  fi
+
+  mtu_says why-mtu-full "ok: "
+
+  # A Linux target sends its reply in fragments, so a small way back does not show.
+  mtu_route "$CLIENT" client near mtu lock 1400
+  mtu_says why-mtu-return "ok: "
+  mtu_route "$CLIENT" client near
+
+  # Last, because the client remembers the smaller path.
+  mtu_route "$SERVER" server far mtu lock 1400
+  mtu_says why-mtu-forward "warn: the largest ping that got through to $SERVER was 1400 bytes"
+  mtu_cleanup
+}
+
 # tools CHECK_NAME TOOL...
 tools() {
   _check=$1
@@ -453,6 +532,8 @@ if [ "$VARIANT" = full ]; then
     ldns-dane lsof mdns-scan mosquitto_pub mosquitto_sub ndisc6 nethogs nft ngrep nping rdisc6 step strace websocat wg
   check_why
   check_why_link
+  # The networks and routes are the same on every platform, and emulation is slow.
+  [ -n "${PLATFORM:-}" ] || check_why_mtu
   check_watch
   check_tui
   check_mcp
