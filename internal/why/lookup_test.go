@@ -1,6 +1,7 @@
 package why
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -20,6 +21,8 @@ const (
 	servfail = "SERVFAIL"
 	refused  = "REFUSED"
 	silence  = "silence"
+	// Not found, but SERVFAIL for a name in a.test.
+	servfailInATest = "SERVFAIL in a.test"
 	// Empty the first time, then nothing: of the combined lookup and the one for the type, one is answered.
 	emptyThenSilence = "empty, then silence"
 )
@@ -50,6 +53,12 @@ func typedDNS(t *testing.T, a, aaaa string) string {
 			data := netip.MustParseAddr("2001:db8::7").AsSlice()
 			if qtype == 1 {
 				how, data = a, []byte{192, 0, 2, 7}
+			}
+			if how == servfailInATest {
+				how = nxdomain
+				if bytes.Contains(buf[12:end], []byte("\x01a\x04test\x00")) {
+					how = servfail
+				}
 			}
 			if how == emptyThenSilence {
 				how = empty
@@ -84,7 +93,7 @@ func lookupTyped(t *testing.T, a, aaaa string, limit time.Duration) ([]netip.Add
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	start := time.Now()
-	got, err := lookupVia(ctx, server, "nas.test.")
+	got, err := lookupVia(ctx, server, "nas.test.", searchList{})
 	if took := time.Since(start); took > limit*3/2 {
 		t.Errorf("took %v with a limit of %v", took, limit)
 	}
@@ -219,7 +228,7 @@ func TestLookupNotSilentType(t *testing.T) {
 		got, err := lookupIP(context.Background(), lookupFunc(func(_ context.Context, network string) ([]netip.Addr, error) {
 			a := map[string]answer{"ip": c.ip, "ip4": c.ip4, "ip6": c.ip6}[network]
 			return a.addrs, a.err
-		}), "nas")
+		}), "nas", searchList{})
 		if !slices.Equal(got, c.want.addrs) || err != c.want.err {
 			t.Errorf("%s: got %v, %v, want %v, %v", c.name, got, err, c.want.addrs, c.want.err)
 		}
@@ -237,7 +246,7 @@ func TestLookupCombinedAnswer(t *testing.T) {
 		<-ctx.Done()
 		cancelled <- struct{}{}
 		return nil, ctx.Err()
-	}), "nas")
+	}), "nas", searchList{})
 	if err != nil || !slices.Equal(got, addrs) {
 		t.Errorf("got %v, %v", got, err)
 	}
@@ -299,7 +308,7 @@ func TestLookupOnionIsRooted(t *testing.T) {
 		"nas.test": "nas.test", "onion": "onion", "x.onions": "x.onions", "x.onion.lan": "x.onion.lan",
 	} {
 		r := &askedNames{}
-		lookupIP(context.Background(), r, host)
+		lookupIP(context.Background(), r, host, searchList{})
 		if want := []string{ask, ask, ask}; !slices.Equal(r.names, want) {
 			t.Errorf("%s: asked %q, want %q", host, r.names, want)
 		}
@@ -316,7 +325,9 @@ func TestOnionWithRealResolver(t *testing.T) {
 		},
 	}
 	env := fakeEnv()
-	env.Lookup = func(ctx context.Context, host string) ([]netip.Addr, error) { return lookupIP(ctx, r, host) }
+	env.Lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
+		return lookupIP(ctx, r, host, searchList{})
+	}
 	for _, host := range []string{"x.onion", "x.onion."} {
 		want(t, find(check(t, host, env), "dns"), Fail, "not looked up: .onion names are not sent")
 	}

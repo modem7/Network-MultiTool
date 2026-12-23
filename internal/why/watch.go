@@ -273,7 +273,7 @@ func compared(c Check) view {
 	case c.Name == "dns" && (status == OK || status == Warn):
 		// Only the answer: the resolver's own address comes after it, then what is wrong with a warning.
 		if status == Warn {
-			states = []string{c.Evidence[strings.LastIndex(c.Evidence, "; ")+1:]}
+			states = []string{c.Evidence[strings.LastIndex(c.Evidence, "; ")+2:]}
 		}
 		answer, _, _ := strings.Cut(c.Evidence, " (")
 		for _, m := range marked.FindAllStringSubmatch(answer, -1) {

@@ -39,6 +39,7 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 		err = nil // the addresses that did come are the answer
 	}
 
+	var suffix *suffixFailed
 	var dnsErr *net.DNSError
 	// With no name to send, as for .onion, Go reports an AddrError and not "not found".
 	var addrErr *net.AddrError
@@ -47,6 +48,8 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 	switch {
 	case nothing && unsent(host) != "":
 		c.Evidence = unsent(host) // no resolver gave this answer
+	case errors.As(err, &suffix):
+		c.Evidence, none = suffixEvidence(suffix, source), !suffix.short
 	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
 		c.Evidence, none = "no such name ("+source+")", true
 	case timedOut(err):
@@ -70,6 +73,21 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 		}
 	}
 	return c, addrs, none
+}
+
+// suffixEvidence says what failed with a search domain added, and for a name that is not short, that the
+// name itself is not there.
+func suffixEvidence(e *suffixFailed, source string) string {
+	name := mark(markName, clean(e.name))
+	switch {
+	case !e.short && e.empty:
+		return "no addresses for the name (" + source + "); the lookup failed for " + name
+	case !e.short:
+		return "no such name (" + source + "); the lookup failed for " + name
+	case timedOut(e.cause):
+		return "the lookup timed out for " + name + " (" + source + ")"
+	}
+	return "the lookup failed for " + name + ": " + mark(markError, clean(e.cause.Error())) + " (" + source + ")"
 }
 
 // unsent says why no query is sent for a name, or "" when one is.

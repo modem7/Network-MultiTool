@@ -34,7 +34,10 @@ func (e *silentType) Unwrap() error { return e.cause }
 //
 // A .onion name is asked with a final dot: Go then sends nothing for it, while without one it adds each
 // search domain and sends that. /etc/hosts still matches.
-func lookupIP(ctx context.Context, r ipLookup, host string) ([]netip.Addr, error) {
+//
+// When there is nothing, host is asked again with each domain of s added: Go adds them too, but says "not
+// found" for host even when one of those failed. See lookupSuffixed.
+func lookupIP(ctx context.Context, r ipLookup, host string, s searchList) ([]netip.Addr, error) {
 	if strings.HasSuffix(strings.ToLower(host), ".onion") {
 		host += "."
 	}
@@ -75,7 +78,7 @@ func lookupIP(ctx context.Context, r ipLookup, host string) ([]netip.Addr, error
 			return nil, e
 		}
 	}
-	return found, err
+	return lookupSuffixed(ctx, r, host, s, err)
 }
 
 func notFound(err error) bool {

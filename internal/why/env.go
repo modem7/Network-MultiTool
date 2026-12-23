@@ -38,17 +38,21 @@ type Env struct {
 // SystemEnv is the real thing.
 func SystemEnv() Env {
 	resolvConf, _ := os.ReadFile("/etc/resolv.conf")
-	hosts, _ := os.ReadFile("/etc/hosts")
+	hostsFile, _ := os.ReadFile("/etc/hosts")
+	hosts := parseHosts(string(hostsFile))
+	hostname, _ := os.Hostname()
+	search := parseSearch(string(resolvConf), hostname)
+	search.hosts = hosts
 	return Env{
 		Lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
-			return lookupIP(ctx, net.DefaultResolver, host)
+			return lookupIP(ctx, net.DefaultResolver, host, search)
 		},
 		LookupAt: func(ctx context.Context, server netip.Addr, host string) ([]netip.Addr, error) {
-			return lookupVia(ctx, net.JoinHostPort(server.String(), "53"), host)
+			return lookupVia(ctx, net.JoinHostPort(server.String(), "53"), host, search)
 		},
 		Route:     systemRoute,
 		Resolvers: parseResolvers(string(resolvConf)),
-		Hosts:     parseHosts(string(hosts)),
+		Hosts:     hosts,
 		Now:       time.Now,
 		Getenv:    os.Getenv,
 		Gateways:  systemGateways,

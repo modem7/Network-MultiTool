@@ -75,13 +75,14 @@ func inHosts(hosts map[string]bool, name string) bool {
 	return hosts[name] || strings.Contains(bare, ".") && (hosts[bare] || hosts[bare+"."])
 }
 
-// lookupVia looks the name up at one server, given as host:port, in place of the configured ones.
-func lookupVia(ctx context.Context, server, host string) ([]netip.Addr, error) {
+// lookupVia looks the name up at one server, given as host:port, in place of the configured ones. The
+// domains of s are added as lookupIP does.
+func lookupVia(ctx context.Context, server, host string, s searchList) ([]netip.Addr, error) {
 	r := &net.Resolver{
 		PreferGo: true,
 		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, server)
 		},
 	}
-	return lookupIP(ctx, r, host)
+	return lookupIP(ctx, r, host, s)
 }
