@@ -96,10 +96,20 @@ finish() {
   [ -z "$_failed" ] || die "failed:$_failed"
 }
 
+# retry COMMAND...: three attempts, as Sigstore and the registries can refuse a
+# request for a moment when many arrive at once.
+retry() {
+  "$@" && return 0
+  sleep "${RETRY_WAIT:-10}"
+  "$@" && return 0
+  sleep "${RETRY_WAIT:-10}"
+  "$@"
+}
+
 # sign_image REPO TAG LIST: sign and verify, and write the platform digests to LIST.
 sign_image() {
   digest=$(crane digest "$1:$2")
-  cosign sign --yes --recursive "$1@$digest"
+  retry cosign sign --yes --recursive "$1@$digest"
   # Nothing is promoted unless the signature verifies as published.
   cosign verify --certificate-identity "$SIGNER@refs/tags/v$VERSION" \
     --certificate-oidc-issuer "$ISSUER" "$1@$digest" >/dev/null
@@ -117,7 +127,7 @@ sbom_of() {
 # attest_image REPO LIST: attest its SBOM to each platform digest in LIST.
 attest_image() {
   while read -r digest; do
-    cosign attest --yes --type spdxjson \
+    retry cosign attest --yes --type spdxjson \
       --predicate "$WORK/${digest#sha256:}.spdx.json" "$1@$digest" </dev/null # the loop's list is not for cosign
   done <"$2"
 }

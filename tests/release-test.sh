@@ -39,6 +39,7 @@ cat >"$ROOT/bin/cosign" <<'EOF'
 #!/bin/sh
 echo "cosign $*" >>"$FAKE/log"
 [ ! -f "$FAKE/cosign-fails-$1" ] || exit 1
+if [ -f "$FAKE/cosign-flaky-$1" ]; then rm -f "$FAKE/cosign-flaky-$1" && exit 1; fi
 for image in "$@"; do :; done
 # One image fails at once; the others take longer, so an unawaited job shows.
 if [ -f "$FAKE/cosign-fails-image" ] && [ "$1" = sign ]; then
@@ -99,7 +100,7 @@ published() {
 }
 
 release() {
-  PATH="$ROOT/bin:$PATH" FAKE="$FAKE" VERSION="$2" REVISION=abc sh "$SCRIPT" "$1" >"$ROOT/out" 2>&1
+  PATH="$ROOT/bin:$PATH" FAKE="$FAKE" VERSION="$2" REVISION=abc RETRY_WAIT=0 sh "$SCRIPT" "$1" >"$ROOT/out" 2>&1
 }
 
 logged() {
@@ -280,6 +281,13 @@ reset
 echo "$GHCR:2.0.0-extra linux/arm64" >"$FAKE/crane-fails"
 ! release sign 2.0.0 && ! logged "^cosign attest "
 report $? "sign fails when crane fails"
+
+for step in sign attest; do
+  reset
+  : >"$FAKE/cosign-flaky-$step"
+  release sign 2.0.0
+  report $? "sign retries a cosign $step that fails once"
+done
 
 reset
 echo "$GHCR@$(digest "$GHCR:2.0.0-extra")" >"$FAKE/cosign-fails-image"
