@@ -28,6 +28,11 @@ type Env struct {
 	Refuse func(netip.Addr) bool // addresses that must not be reached; nil refuses none
 	Until  string                // the last check to run: dns, route, tcp, starttls, tls or http; "" is all
 
+	// What measures the path MTU; nil measures nothing. Probe sends one ping that may not be fragmented,
+	// of size bytes with its headers. False is no reply or too big; an error means it could not tell.
+	Probe   func(ctx context.Context, a netip.Addr, size int) (bool, error)
+	LinkMTU func(dev string) (int, error)
+
 	// Only a watch uses these.
 	Gateways func(ctx context.Context) ([]Route, error)            // the default routes
 	Ping     func(ctx context.Context, a netip.Addr) (bool, error) // an error means it could not tell
@@ -55,6 +60,8 @@ func SystemEnv() Env {
 		Hosts:     hosts,
 		Now:       time.Now,
 		Getenv:    os.Getenv,
+		Probe:     systemProbe,
+		LinkMTU:   systemLinkMTU,
 		Gateways:  systemGateways,
 		Ping:      systemPing,
 		Ask:       systemAsk,
