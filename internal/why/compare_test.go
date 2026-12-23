@@ -65,8 +65,8 @@ func TestCompareSkips(t *testing.T) {
 		t.Error("the server was asked")
 		return nil, nil
 	}
-	env.Hosts = map[string]bool{"nas": true}
-	want(t, find(check(t, "NAS.", env), "compare"), Skip, "not compared: the name is in /etc/hosts")
+	env.Hosts = parseHosts("192.0.2.5 nas.lan\n")
+	want(t, find(check(t, "NAS.lan.", env), "compare"), Skip, "not compared: the name is in /etc/hosts")
 	env.Until = "route"
 	r := check(t, "192.0.2.1", env)
 	want(t, find(r, "compare"), Skip, "not compared: the target is an address")
@@ -158,8 +158,15 @@ func TestCompareColumns(t *testing.T) {
 	}
 }
 
-func TestHostsNameWithDot(t *testing.T) {
-	if !parseHosts("192.0.2.5 NAS.\n")["nas"] {
-		t.Error("a name written with a final dot is not found")
+// As Go reads the file: a final dot matters for a single label and not for a longer name.
+func TestHostsNames(t *testing.T) {
+	hosts := parseHosts("192.0.2.5 nas. NAS.lan. box.lan pc\n")
+	for name, listed := range map[string]bool{
+		"nas.": true, "nas": false, "pc": true, "PC": true, "pc.": false,
+		"nas.lan": true, "nas.lan.": true, "Box.LAN.": true,
+	} {
+		if inHosts(hosts, name) != listed {
+			t.Errorf("%q: listed %v, want %v", name, !listed, listed)
+		}
 	}
 }

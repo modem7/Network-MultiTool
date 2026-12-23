@@ -30,8 +30,8 @@ else is wrong usage (exit 2). The name being tested is sent to that server.
 
 ```
 $ why --compare-dns 1.1.1.1 https://nas.example.com
-ok    dns      nas.example.com -> 192.168.1.20 (resolver 192.168.1.1)
-warn  compare  1.1.1.1 says: no such name
+ok    dns     nas.example.com -> 192.168.1.20 (resolver 192.168.1.1)
+warn  compare 1.1.1.1 says: no such name
 ```
 
 The `compare` check comes straight after `dns`:

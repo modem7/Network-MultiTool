@@ -16,7 +16,7 @@ import (
 func checkCompare(ctx context.Context, host string, ours []netip.Addr, none bool, timeout time.Duration, env Env) Check {
 	c := Check{Name: "compare", Status: Skip, Details: []Detail{}}
 	// Go answers these from the file without asking any server.
-	if env.Hosts[strings.ToLower(strings.TrimSuffix(host, "."))] {
+	if inHosts(env.Hosts, host) {
 		c.Evidence = "not compared: the name is in /etc/hosts"
 		return c
 	}
@@ -57,6 +57,14 @@ func checkCompare(ctx context.Context, host string, ours []netip.Addr, none bool
 		c.Evidence = server + says + strings.Join(text, ", ")
 	}
 	return c
+}
+
+// inHosts matches as Go does when it reads /etc/hosts: without case, and a final dot matters only for
+// a name of one label.
+func inHosts(hosts map[string]bool, name string) bool {
+	name = strings.ToLower(name)
+	bare := strings.TrimSuffix(name, ".")
+	return hosts[name] || strings.Contains(bare, ".") && (hosts[bare] || hosts[bare+"."])
 }
 
 // lookupVia looks the name up at one server, given as host:port, in place of the configured ones.
