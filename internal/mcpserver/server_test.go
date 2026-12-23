@@ -271,12 +271,16 @@ func TestUntrustedText(t *testing.T) {
 }
 
 func TestRejectsSTARTTLSTargets(t *testing.T) {
-	const refused = "give an http://, https:// or tls:// URL, host:port or a host"
+	// why_http takes a URL only, so its refusal must not offer the other forms.
+	refused := map[string]string{
+		"why":      "give an http://, https:// or tls:// URL, host:port or a host",
+		"why_http": "give an http:// or https:// URL",
+	}
 	w := &world{}
 	cs := connect(t, "*", w, "127.0.0.1")
 	for _, target := range []string{"smtp://nas", "imap://nas:143", "ldap://127.0.0.1", "SMTP://nas", "smtp://nas/path", "ftp://nas"} {
 		for tool, key := range map[string]string{"why": "target", "why_http": "url"} {
-			if out, failed := call(t, cs, tool, map[string]any{key: target}); !failed || !strings.Contains(out, refused) {
+			if out, failed := call(t, cs, tool, map[string]any{key: target}); !failed || !strings.Contains(out, refused[tool]) {
 				t.Errorf("%s %s: %s", tool, target, out)
 			}
 		}

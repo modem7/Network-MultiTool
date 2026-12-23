@@ -146,7 +146,8 @@ func New(allow why.Allow, env why.Env, version string) *mcp.Server {
 	add(m, "why_http", "Send one GET and report the status, redirect, time taken and clock difference.",
 		func(ctx context.Context, in httpArgs) (output, error) {
 			t, err := parse(in.URL)
-			if err == nil && t.Scheme != "http" && t.Scheme != "https" {
+			// This tool takes a URL only, so it does not offer the other forms.
+			if errors.Is(err, errOtherScheme) || err == nil && t.Scheme != "http" && t.Scheme != "https" {
 				err = errors.New("give an http:// or https:// URL")
 			}
 			if err != nil {
@@ -167,6 +168,8 @@ func add[In any](m *mcp.Server, name, description string, f func(context.Context
 		})
 }
 
+var errOtherScheme = errors.New("give an http://, https:// or tls:// URL, host:port or a host")
+
 // parse reads a target that carries nothing secret. Its errors do not repeat the input.
 func parse(s string) (why.Target, error) {
 	if strings.ContainsAny(s, "@?#") {
@@ -177,7 +180,7 @@ func parse(s string) (why.Target, error) {
 		switch strings.ToLower(scheme) {
 		case "http", "https", "tls":
 		default:
-			return why.Target{}, errors.New("give an http://, https:// or tls:// URL, host:port or a host")
+			return why.Target{}, errOtherScheme
 		}
 	}
 	return why.ParseTarget(s)
