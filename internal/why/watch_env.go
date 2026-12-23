@@ -96,13 +96,21 @@ func pingResult(code int, stderr string) (bool, error) {
 }
 
 func systemPing(ctx context.Context, a netip.Addr) (bool, error) {
+	return runPing(ctx, []string{"-n", "-c", "1", "-W", pingSeconds(ctx), a.String()})
+}
+
+// pingSeconds is how long a ping may wait for its reply, which is a little less than ctx allows.
+func pingSeconds(ctx context.Context) string {
 	wait := 5 * time.Second
 	if deadline, ok := ctx.Deadline(); ok {
 		wait = time.Until(deadline)
 	}
-	seconds := strconv.FormatFloat(max(wait.Seconds()-0.1, 0.1), 'f', 1, 64)
+	return strconv.FormatFloat(max(wait.Seconds()-0.1, 0.1), 'f', 1, 64)
+}
+
+func runPing(ctx context.Context, args []string) (bool, error) {
 	var stderr strings.Builder
-	cmd := exec.CommandContext(ctx, "ping", "-n", "-c", "1", "-W", seconds, a.String())
+	cmd := exec.CommandContext(ctx, "ping", args...)
 	cmd.Stderr = &stderr
 	err := cmd.Run()
 	var exit *exec.ExitError

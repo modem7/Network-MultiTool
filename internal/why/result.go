@@ -3,6 +3,7 @@ package why
 import (
 	"fmt"
 	"io"
+	"net/netip"
 	"strings"
 	"time"
 	"unicode"
@@ -37,6 +38,9 @@ type Check struct {
 
 	took  time.Duration // how long the step took, when timed
 	timed bool
+	to    netip.Addr // of http: the address the request went to
+
+	passed, link int // of an mtu warning: the largest ping that got through, and the MTU it is below
 }
 
 // Result is everything found about a target.

@@ -97,6 +97,9 @@ func TestTools(t *testing.T) {
 	var got []string
 	for _, tool := range list.Tools {
 		got = append(got, tool.Name)
+		if pings := slices.Contains([]string{"why", "why_tls", "why_http"}, tool.Name); pings != strings.Contains(tool.Description, "mtu check pings the target") {
+			t.Errorf("%s: what it says about pings is wrong: %s", tool.Name, tool.Description)
+		}
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 			t.Errorf("%s is not marked read-only", tool.Name)
 		}

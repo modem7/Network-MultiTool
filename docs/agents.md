@@ -41,5 +41,9 @@ The tools are `why`, `why_dns`, `why_route`, `why_tcp`, `why_tls` and `why_http`
 file paths or flags, and no user name, password or query. A URL may carry a path, which is sent. Text in fields starting `untrusted_` came from the
 far end.
 
+After 2.8.0, when an allowed target's port opens but the TLS handshake gets no answer, or HTTP gets none and no `tls`
+check passed (in practice, plain `http://`), `why`, `why_tls` and `why_http` also ping it, to
+[measure the MTU](why.md#mtu).
+
 These limits hold only when this server is the agent's one way in, started by a command you wrote into
 its configuration. An agent that can run `docker` or `kubectl` itself can get round them.
