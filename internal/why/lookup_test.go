@@ -18,6 +18,8 @@ const (
 	servfail = "SERVFAIL"
 	refused  = "REFUSED"
 	silence  = "silence"
+	// Empty the first time, then nothing: the combined lookup is answered and asking again is not.
+	emptyThenSilence = "empty, then silence"
 )
 
 // typedDNS answers A questions as a says and AAAA questions as aaaa says.
@@ -30,6 +32,7 @@ func typedDNS(t *testing.T, a, aaaa string) string {
 	t.Cleanup(func() { conn.Close() })
 	go func() {
 		buf := make([]byte, 512)
+		asked := map[uint16]int{}
 		for {
 			n, from, err := conn.ReadFrom(buf)
 			if err != nil {
@@ -45,6 +48,12 @@ func typedDNS(t *testing.T, a, aaaa string) string {
 			data := netip.MustParseAddr("2001:db8::7").AsSlice()
 			if qtype == 1 {
 				how, data = a, []byte{192, 0, 2, 7}
+			}
+			if how == emptyThenSilence {
+				how = empty
+				if asked[qtype]++; asked[qtype] > 1 {
+					how = silence
+				}
 			}
 			reply := append([]byte{buf[0], buf[1], 0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0}, buf[12:end]...)
 			switch how {
@@ -113,6 +122,37 @@ func TestLookupNothing(t *testing.T) {
 		}
 		if how == nxdomain && !isNotFound(err) {
 			t.Errorf("both %s: got %v, want not found", how, err)
+		}
+	}
+}
+
+func TestLookupBothSilent(t *testing.T) {
+	for _, how := range []string{silence, emptyThenSilence} {
+		got, err := lookupTyped(t, how, how, time.Second)
+		var dnsErr *net.DNSError
+		if !(errors.As(err, &dnsErr) && dnsErr.IsTimeout) && !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("both %s: want a timeout, got %v, %v", how, got, err)
+		}
+	}
+}
+
+// The real Env asks each type too, not only lookupVia.
+func TestSystemLookupAsksEachType(t *testing.T) {
+	saved := net.DefaultResolver
+	t.Cleanup(func() { net.DefaultResolver = saved })
+	for _, pair := range [][2]string{{servfail, empty}, {empty, servfail}} {
+		server := typedDNS(t, pair[0], pair[1])
+		net.DefaultResolver = &net.Resolver{
+			PreferGo: true,
+			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, server)
+			},
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		got, err := SystemEnv().Lookup(ctx, "nas.test.")
+		cancel()
+		if err == nil || isNotFound(err) {
+			t.Errorf("A %s, AAAA %s: want the failure reported, got %v, %v", pair[0], pair[1], got, err)
 		}
 	}
 }

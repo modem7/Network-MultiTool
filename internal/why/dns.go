@@ -20,7 +20,7 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 	if len(env.Resolvers) == 0 {
 		source = "no resolver is configured"
 	}
-	if env.Hosts[strings.ToLower(strings.TrimSuffix(host, "."))] {
+	if inHosts(env.Hosts, host) {
 		source = "from /etc/hosts"
 	}
 
@@ -36,7 +36,10 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 	none := false // the resolver answered, with nothing
 
 	var dnsErr *net.DNSError
+	nothing := err == nil && len(addrs) == 0 || errors.As(err, &dnsErr) && dnsErr.IsNotFound
 	switch {
+	case nothing && unsent(host) != "":
+		c.Evidence = unsent(host) // no resolver gave this answer
 	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
 		c.Evidence, none = "no such name ("+source+")", true
 	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &dnsErr) && dnsErr.IsTimeout:
@@ -55,6 +58,54 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 		c.Evidence = mark(markHost, clean(host)) + " -> " + strings.Join(text, ", ") + " (" + source + ")"
 	}
 	return c, addrs, none
+}
+
+// unsent says why Go sends no query for a name, or "" when it does.
+func unsent(host string) string {
+	switch {
+	case !validName(host):
+		return "not a valid name"
+	case strings.HasSuffix(strings.ToLower(strings.TrimSuffix(host, ".")), ".onion"):
+		return "not looked up: .onion names are not sent to DNS servers"
+	}
+	return ""
+}
+
+// validName keeps the rules of isDomainName in Go's net package, which does not export it.
+func validName(host string) bool {
+	if host == "." {
+		return true
+	}
+	// 253 bytes, or 254 with the final dot.
+	if len(host) == 0 || len(host) > 254 || len(host) == 254 && host[253] != '.' {
+		return false
+	}
+	last, label, nonNumeric := byte('.'), 0, false
+	for i := range len(host) {
+		c := host[i]
+		switch {
+		case 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || c == '_':
+			nonNumeric = true
+			label++
+		case '0' <= c && c <= '9':
+			label++
+		case c == '-':
+			if last == '.' {
+				return false
+			}
+			nonNumeric = true
+			label++
+		case c == '.':
+			if last == '.' || last == '-' || label > 63 || label == 0 {
+				return false
+			}
+			label = 0
+		default:
+			return false
+		}
+		last = c
+	}
+	return last != '-' && label <= 63 && nonNumeric
 }
 
 // unique returns each address once, an IPv4-mapped one as IPv4.

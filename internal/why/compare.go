@@ -20,6 +20,10 @@ func checkCompare(ctx context.Context, host string, ours []netip.Addr, none bool
 		c.Evidence = "not compared: the name is in /etc/hosts"
 		return c
 	}
+	if why := unsent(host); why != "" {
+		c.Evidence = "not compared: " + why
+		return c
+	}
 	server := mark(markAddr, env.Compare.String())
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
