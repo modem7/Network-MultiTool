@@ -17,6 +17,7 @@ import (
 type slowAnswer struct {
 	after  time.Duration
 	silent bool
+	limit  bool // it comes when the time runs out, in place of a timeout
 	dnsAnswer
 }
 
@@ -42,13 +43,16 @@ func (r *slowNames) LookupNetIP(ctx context.Context, network, host string) ([]ne
 		a.err = &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
 	}
 	var answered <-chan time.Time
-	if !a.silent {
+	if !a.silent && !a.limit {
 		answered = time.After(a.after)
 	}
 	select {
 	case <-answered:
 		return a.addrs, a.err
 	case <-ctx.Done():
+		if a.limit {
+			return a.addrs, a.err
+		}
 		return nil, &net.DNSError{Err: "i/o timeout", Name: host, IsTimeout: true}
 	}
 }
@@ -110,6 +114,52 @@ func TestSilentSearchName(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// Go can give "not found" in place of the timeout when the time runs out. What the names gave on their own
+// decides then. synctest fails at once if the lookup hangs.
+func TestNotFoundAtTheLimit(t *testing.T) {
+	full := "www.example.test"
+	for title, first := range map[string]slowAnswer{
+		"just before": {after: time.Second - 1, dnsAnswer: notThere},
+		"just after":  {limit: true, dnsAnswer: notThere},
+	} {
+		for _, c := range []struct {
+			title, host string
+			answers     map[string]slowAnswer
+			evidence    string
+		}{
+			{"short, all silent", "nas", map[string]slowAnswer{"nas.": silentName, "nas.a.test.": silentName, "nas.b.test.": silentName},
+				"the lookup timed out ("},
+			{"short, only the bare name silent", "nas", map[string]slowAnswer{"nas.": silentName}, "the lookup timed out ("},
+			{"short, a search name silent", "nas", map[string]slowAnswer{"nas.b.test.": silentName}, "the lookup timed out for nas.b.test ("},
+			{"short, a search name fails", "nas", map[string]slowAnswer{"nas.a.test.": {dnsAnswer: misbehaving}},
+				"the lookup failed for nas.a.test: "},
+			{"short, nothing to blame", "nas", nil, "no such name (resolver 192.0.2.53)"},
+			{"full, all silent", full, map[string]slowAnswer{full + ".": silentName, full + ".a.test.": silentName,
+				full + ".b.test.": silentName}, "the lookup timed out ("},
+			{"full, the bare name fails", full, map[string]slowAnswer{full + ".": {dnsAnswer: misbehaving}},
+				"no such name (resolver 192.0.2.53)"},
+			{"full, nothing to blame", full, nil, "no such name (resolver 192.0.2.53)"},
+		} {
+			t.Run(c.title+", "+title, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					r := &slowNames{answers: map[string]slowAnswer{c.host: first}}
+					for name, a := range c.answers {
+						r.answers[name] = a
+					}
+					env := fakeEnv()
+					env.Lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
+						return lookupIP(ctx, r, host, twoDomains)
+					}
+					got := find(check(t, c.host, env), "dns")
+					if !strings.HasPrefix(got.Evidence, c.evidence) || strings.Contains(got.Evidence, ";") {
+						t.Errorf("got %q, want %q", got.Evidence, c.evidence)
+					}
+				})
+			})
+		}
 	}
 }
 

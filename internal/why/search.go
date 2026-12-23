@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // searchList is what the resolver adds to a name that has no final dot. The zero value adds nothing.
@@ -121,13 +122,18 @@ func newSuffixFailed(host string, s searchList, name string, cause, own error) *
 	return e
 }
 
+// waiting waits for a reply. It can be called any number of times: a channel gives the reply only once, and
+// receiving again would block for ever.
+type waiting func() lookupReply
+
 // askRooted asks for a name with a final dot, to which no search domain is added.
-func askRooted(ctx context.Context, r ipLookup, name string) <-chan lookupReply {
-	return inBackground(func() ([]netip.Addr, error) { return lookupIP(ctx, r, name, searchList{}) })
+func askRooted(ctx context.Context, r ipLookup, name string) waiting {
+	c := inBackground(func() ([]netip.Addr, error) { return lookupIP(ctx, r, name, searchList{}) })
+	return sync.OnceValue(func() lookupReply { return <-c })
 }
 
-func askEach(ctx context.Context, r ipLookup, names []string) []<-chan lookupReply {
-	out := make([]<-chan lookupReply, len(names))
+func askEach(ctx context.Context, r ipLookup, names []string) []waiting {
+	out := make([]waiting, len(names))
 	for i, name := range names {
 		out[i] = askRooted(ctx, r, name)
 	}
@@ -137,10 +143,10 @@ func askEach(ctx context.Context, r ipLookup, names []string) []<-chan lookupRep
 // lookupSuffixed is for when host itself gave err or, when that is nil, no addresses. From the replies for
 // names it returns the first addresses in the order of the list, else the first failure as a
 // *suffixFailed, else err.
-func lookupSuffixed(host string, s searchList, names []string, replies []<-chan lookupReply, err error) ([]netip.Addr, error) {
+func lookupSuffixed(host string, s searchList, names []string, replies []waiting, err error) ([]netip.Addr, error) {
 	var failed *suffixFailed
 	for i, name := range names {
-		got := <-replies[i]
+		got := replies[i]()
 		if len(got.addrs) > 0 {
 			return got.addrs, got.err
 		}
@@ -154,18 +160,18 @@ func lookupSuffixed(host string, s searchList, names []string, replies []<-chan 
 	return nil, failed
 }
 
-// silentSuffix is for when the time ran out. It gives the first of names to blame, or nil when that is not
+// silentSuffix is for when there was no answer by half the time. It gives the first of names to blame, or nil when that is not
 // known: for a short host one that timed out, unless all did, host itself included; else one that failed in
 // any way, if bare says that host itself is not there.
-func silentSuffix(host string, s searchList, names []string, bare <-chan lookupReply, replies []<-chan lookupReply) *suffixFailed {
-	own := <-bare
+func silentSuffix(host string, s searchList, names []string, bare waiting, replies []waiting) *suffixFailed {
+	own := bare()
 	if !s.short(host) && (len(own.addrs) > 0 || own.err != nil && !notFound(own.err)) {
 		return nil
 	}
 	var failed *suffixFailed
 	allSilent := len(own.addrs) == 0 && timedOut(own.err)
 	for i, name := range names {
-		got := <-replies[i]
+		got := replies[i]()
 		silent := len(got.addrs) == 0 && timedOut(got.err)
 		allSilent = allSilent && silent
 		if len(got.addrs) > 0 || got.err == nil || notFound(got.err) || s.short(host) && !silent {

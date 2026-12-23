@@ -78,8 +78,8 @@ func lookupIP(ctx context.Context, r ipLookup, host string, s searchList) ([]net
 		half = time.After(time.Until(deadline) / 2)
 	}
 	var both lookupReply
-	var bare <-chan lookupReply
-	var suffixed []<-chan lookupReply
+	var bare waiting
+	var suffixed []waiting
 	select {
 	case both = <-combined:
 	case <-half:
@@ -103,10 +103,14 @@ func lookupIP(ctx context.Context, r ipLookup, host string, s searchList) ([]net
 		}
 		return all, errLate
 	}
-	// At the limit Go may give "not found" for host in place of the timeout, for any of the three.
-	if bare != nil && (ctx.Err() != nil || timedOut(err) || timedOut(v4.err) || timedOut(v6.err)) {
+	// At the limit Go may give "not found" for host in place of the timeout, for any of the three, and just
+	// before or after the limit itself. So once the names were asked for on their own, their replies decide.
+	if bare != nil {
 		if failed := silentSuffix(host, s, names, bare, suffixed); failed != nil {
 			return nil, failed
+		}
+		if own := bare(); len(own.addrs) == 0 && timedOut(own.err) {
+			return nil, own.err
 		}
 	}
 	if timedOut(err) {
