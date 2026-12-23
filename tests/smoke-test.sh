@@ -265,6 +265,33 @@ check_why() {
   fi
 }
 
+# "why tui" needs a terminal, and on "docker stop" leaves its board and exit code behind.
+check_tui() {
+  _out=$(run --rm "$IMAGE" why tui --help 2>&1)
+  case $_out in
+    "usage: why tui"*) pass tui-help ;;
+    *) fail tui-help "got: $_out" ;;
+  esac
+
+  _out=$(run --rm "$IMAGE" why tui localhost:1 2>&1)
+  _status=$?
+  case "$_status $_out" in
+    "2 "*"docker run -it"*) pass tui-no-terminal ;;
+    *) fail tui-no-terminal "exit $_status: $_out" ;;
+  esac
+
+  docker rm -f "$NAME" >/dev/null 2>&1
+  run -d -t --user 1000 --cap-drop ALL --name "$NAME" "$IMAGE" why tui localhost:1 >/dev/null
+  sleep 3
+  docker stop "$NAME" >/dev/null 2>&1
+  _out=$(docker logs "$NAME" 2>&1)
+  _status=$(docker inspect -f '{{.State.ExitCode}}' "$NAME")
+  case "$_status $_out" in
+    "1 "*"why tui: 1 of 1 targets fail"*) pass tui-report ;;
+    *) fail tui-report "exit $_status: $_out" ;;
+  esac
+}
+
 # ask [docker exec options]: one MCP session against the running container, one reply per line.
 ask() {
   {
@@ -354,6 +381,7 @@ if [ "$VARIANT" = full ]; then
     ldns-dane lsof mdns-scan mosquitto_pub mosquitto_sub ndisc6 nethogs nft ngrep nping rdisc6 step strace websocat wg
   check_why
   check_why_link
+  check_tui
   check_mcp
 else
   check_no_why
