@@ -44,9 +44,9 @@ For a pod on every node, on the node's network, see
 
 | Image | Tags |
 |---|---|
-| minimal | `latest`, `minimal`, `alpine-minimal`, `2`, `2.0`, `2.0.0`, `2.1`, `2.1.0`, `2.2`, `2.2.0`, `2.3`, `2.3.0`, `2.4`, `2.4.0`, `2.5`, `2.5.0`, `2.6`, `2.6.0`, `2.7`, `2.7.0` |
-| extra | `extra`, `alpine-extra`, `2-extra`, `2.0-extra`, `2.0.0-extra`, `2.1-extra`, `2.1.0-extra`, `2.2-extra`, `2.2.0-extra`, `2.3-extra`, `2.3.0-extra`, `2.4-extra`, `2.4.0-extra`, `2.5-extra`, `2.5.0-extra`, `2.6-extra`, `2.6.0-extra`, `2.7-extra`, `2.7.0-extra` |
-| full | `full`, `2-full`, `2.1-full`, `2.1.0-full`, `2.2-full`, `2.2.0-full`, `2.3-full`, `2.3.0-full`, `2.4-full`, `2.4.0-full`, `2.5-full`, `2.5.0-full`, `2.6-full`, `2.6.0-full`, `2.7-full`, `2.7.0-full` |
+| minimal | `latest`, `minimal`, `alpine-minimal`, `2`, `2.0`, `2.0.0`, `2.1`, `2.1.0`, `2.2`, `2.2.0`, `2.3`, `2.3.0`, `2.4`, `2.4.0`, `2.5`, `2.5.0`, `2.6`, `2.6.0`, `2.7`, `2.7.0`, `2.8`, `2.8.0` |
+| extra | `extra`, `alpine-extra`, `2-extra`, `2.0-extra`, `2.0.0-extra`, `2.1-extra`, `2.1.0-extra`, `2.2-extra`, `2.2.0-extra`, `2.3-extra`, `2.3.0-extra`, `2.4-extra`, `2.4.0-extra`, `2.5-extra`, `2.5.0-extra`, `2.6-extra`, `2.6.0-extra`, `2.7-extra`, `2.7.0-extra`, `2.8-extra`, `2.8.0-extra` |
+| full | `full`, `2-full`, `2.1-full`, `2.1.0-full`, `2.2-full`, `2.2.0-full`, `2.3-full`, `2.3.0-full`, `2.4-full`, `2.4.0-full`, `2.5-full`, `2.5.0-full`, `2.6-full`, `2.6.0-full`, `2.7-full`, `2.7.0-full`, `2.8-full`, `2.8.0-full` |
 
 All are published to Docker Hub (`modem7/network-multitool`) and the GitHub Container Registry
 (`ghcr.io/modem7/network-multitool`). Pin a version tag if you need the same tools every time.
