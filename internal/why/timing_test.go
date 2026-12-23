@@ -2,12 +2,22 @@ package why
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net/netip"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
 )
+
+// wantTook fails when a timed check has no time. A loopback connect may read as 0 on Windows.
+func wantTook(t *testing.T, c Check) {
+	t.Helper()
+	if runtime.GOOS != "windows" && c.took <= 0 {
+		t.Errorf("%s: took %s", c.Name, c.took)
+	}
+}
 
 func TestStepsAreTimed(t *testing.T) {
 	env := watchEnv("192.0.2.1")
@@ -86,9 +96,11 @@ func TestSlowestTimedDetail(t *testing.T) {
 }
 
 func TestTCPIsTimedWhenOpen(t *testing.T) {
-	if !find(check(t, "127.0.0.1:"+listen(t), fakeEnv()), "tcp").timed {
+	c := find(check(t, "127.0.0.1:"+listen(t), fakeEnv()), "tcp")
+	if !c.timed {
 		t.Error("an open port is not timed")
 	}
+	wantTook(t, c)
 	if find(check(t, "127.0.0.1:"+closedPort(t), fakeEnv()), "tcp").timed {
 		t.Error("a refused port is timed")
 	}
@@ -96,9 +108,11 @@ func TestTCPIsTimedWhenOpen(t *testing.T) {
 
 func TestTLSIsTimedWhenGood(t *testing.T) {
 	a := newAuthority(t)
-	if !tlsCheck(t, a, a.issue(t, testNow.AddDate(0, -1, 0), testNow.AddDate(1, 0, 0))).timed {
+	c := tlsCheck(t, a, a.issue(t, testNow.AddDate(0, -1, 0), testNow.AddDate(1, 0, 0)))
+	if !c.timed {
 		t.Error("a good handshake is not timed")
 	}
+	wantTook(t, c)
 	if tlsCheck(t, a, a.issue(t, testNow.AddDate(-1, 0, 0), testNow.AddDate(0, 0, -3))).timed {
 		t.Error("an expired certificate is timed")
 	}
@@ -111,5 +125,53 @@ func TestHTTPIsTimedWhenNotFailed(t *testing.T) {
 	}
 	if httpCheck(t, status(500)).timed {
 		t.Error("a 500 is timed")
+	}
+}
+
+func TestSummariseTakesTheSlowestSuccess(t *testing.T) {
+	addrs := []netip.Addr{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("192.0.2.2"), netip.MustParseAddr("192.0.2.3")}
+	c := summarise("tcp", addrs, []Detail{
+		{Status: OK, took: 3 * time.Millisecond, timed: true},
+		{Status: Fail, took: 9 * time.Millisecond},
+		{Status: Warn, took: 5 * time.Millisecond, timed: true},
+	})
+	if !c.timed || c.took != 5*time.Millisecond {
+		t.Errorf("timed %v, took %s", c.timed, c.took)
+	}
+}
+
+// Only TLS 1.3 lets the handshake finish without the certificate the server asks for.
+func TestTLSClientCertificateWarnIsTimed(t *testing.T) {
+	a := newAuthority(t)
+	l, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{a.issue(t, testNow.AddDate(0, -1, 0), testNow.AddDate(1, 0, 0))},
+		ClientAuth:   tls.RequireAnyClientCert, MinVersion: tls.VersionTLS13,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() { c.(*tls.Conn).Handshake(); c.Close() }()
+		}
+	}()
+	env := fakeEnv()
+	env.Roots = a.pool
+	c := find(check(t, "tls://"+l.Addr().String(), env), "tls")
+	if c.Status != Warn || !c.timed {
+		t.Errorf("%s: timed %v, %s", c.Status, c.timed, c.Evidence)
+	}
+	wantTook(t, c)
+}
+
+func TestFailedLookupIsNotTimed(t *testing.T) {
+	env := lookupError(fakeEnv(), errors.New("boom"))
+	if c := find(check(t, "nas", env), "dns"); c.Status != Fail || c.timed {
+		t.Errorf("%s: timed %v", c.Status, c.timed)
 	}
 }
