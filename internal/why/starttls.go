@@ -20,11 +20,12 @@ const maxPlain = 64 << 10
 
 var errNotOffered = errors.New("STARTTLS not offered")
 
-// refusal is a server that speaks the protocol and says no: its code, and its own words.
+// refusal is a server that speaks the protocol and says no: its code, and its own words. The code is
+// shown unmarked, so it is only ever a number or a word of ours, never one the server chose.
 type refusal struct{ code, text string }
 
 func (e refusal) Error() string {
-	s := "STARTTLS refused: " + clean(e.code)
+	s := "STARTTLS refused: " + e.code
 	if e.text != "" {
 		s += " " + mark(markError, clean(e.text))
 	}
@@ -247,10 +248,13 @@ func upgradeIMAP(w io.Writer, r *bufio.Reader) error {
 			case len(f) > 1 && f[0] == "*":
 				seen(f[1:])
 			case len(f) > 1 && f[0] == tag:
-				if !strings.EqualFold(f[1], "OK") {
-					return refusal{f[1], strings.Join(f[2:], " ")}
+				switch status := strings.ToUpper(f[1]); status {
+				case "OK":
+					return nil
+				case "NO", "BAD":
+					return refusal{status, strings.Join(f[2:], " ")}
 				}
-				return nil
+				return otherProtocol{"imap", line}
 			default:
 				return otherProtocol{"imap", line}
 			}

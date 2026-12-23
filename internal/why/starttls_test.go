@@ -349,3 +349,35 @@ func TestSTARTTLSClosedPort(t *testing.T) {
 	want(t, find(r, "starttls"), Skip)
 	want(t, find(r, "tls"), Skip)
 }
+
+// A server chooses every word of its reply, so none may reach a redacted result as the code.
+func TestSTARTTLSRedactsServerWords(t *testing.T) {
+	const name = "secret.corp.lan"
+	a := newAuthority(t)
+	for what, c := range map[string]struct {
+		scheme string
+		plain  script
+		start  string
+	}{
+		"imap capability": {"imap", dialog(t, imapHello, imapAsk, "a1 "+name+" no\r\n"), "not an IMAP server: "},
+		"imap starttls":   {"imap", dialog(t, imapHello, imapAsk, imapOffer, imapStart, "a2 "+name+"\r\n"), "not an IMAP server: "},
+		"smtp greeting":   {"smtp", hold(name + " go away\r\n"), "not an SMTP server: "},
+		"smtp long code":  {"smtp", hold("220" + name + "\r\n"), "not an SMTP server: "},
+	} {
+		r, _ := starttlsRun(t, a, goodCert(t, a), c.scheme, c.plain)
+		if got := find(r, "starttls").Evidence; !strings.HasPrefix(got, c.start) {
+			t.Errorf("%s: evidence %q does not start %q", what, got, c.start)
+		}
+		redacted := Redact(r, Target{Scheme: c.scheme, Host: "127.0.0.1", Port: 25})
+		var b strings.Builder
+		WriteText(&b, redacted)
+		if strings.Contains(b.String(), name) {
+			t.Errorf("%s: the redacted result holds the server's word:\n%s", what, b.String())
+		}
+	}
+}
+
+func TestSTARTTLSIMAPRefusalCodes(t *testing.T) {
+	fails(t, "imap", dialog(t, imapHello, imapAsk, imapOffer, imapStart, "a2 no not now\r\n"), "STARTTLS refused: NO not now")
+	fails(t, "imap", dialog(t, imapHello, imapAsk, "a1 Bad what\r\n"), "STARTTLS refused: BAD what")
+}
