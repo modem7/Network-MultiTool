@@ -19,7 +19,9 @@ func Run(ctx context.Context, t Target, timeout time.Duration, env Env) Result {
 	run(ctx, &r, t, timeout, env)
 	// Only here: a watch, which has its own rounds, does not measure.
 	if a, suspect := mtuSuspect(r); suspect && a.IsValid() && env.Probe != nil && env.LinkMTU != nil {
-		r.Checks = append(r.Checks, checkMTU(ctx, a, env))
+		if c := checkMTU(ctx, a, env); c.Name != "" {
+			r.Checks = append(r.Checks, c)
+		}
 	}
 	r.marked, r.Checks = r.Checks, unmark(r.Checks)
 	r.Verdict = verdict(r, t)

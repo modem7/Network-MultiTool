@@ -90,7 +90,7 @@ func TestTUIDoesNotMeasureMTU(t *testing.T) {
 	}
 	defer l.Close()
 	env := why.Env{
-		Route:   func(context.Context, netip.Addr) (why.Route, error) { return why.Route{Dev: "lo"}, nil },
+		Route:   func(context.Context, netip.Addr) (why.Route, error) { return why.Route{Dev: "eth0"}, nil },
 		Now:     time.Now,
 		Getenv:  func(string) string { return "" },
 		LinkMTU: func(string) (int, error) { return 1500, nil },

@@ -491,9 +491,22 @@ check_why_mtu() {
   mtu_says why-mtu-return "ok: "
   mtu_route "$CLIENT" client near
 
-  # Last, because the client remembers the smaller path.
+  # Nothing larger is sent than the client's own route allows, so that is full size.
+  _via=$(mtu_address router near)
+  docker exec "$MTU-client" ip route replace "$SERVER" via "$_via" src "$CLIENT" mtu 1400
+  mtu_says why-mtu-route "ok: full-size packets (1400 bytes, the route's MTU)"
+  docker exec "$MTU-client" ip route replace "$SERVER" via "$_via" src "$CLIENT"
+
+  # Last, because the client remembers the smaller path. The second run finds it remembered, and must
+  # not take it for the route's own MTU.
   mtu_route "$SERVER" server far mtu lock 1400
-  mtu_says why-mtu-forward "warn: the largest ping that got through to $SERVER was 1400 bytes"
+  _warn="warn: the largest ping that got through to $SERVER was 1400 bytes, below the interface MTU"
+  mtu_says why-mtu-forward "$_warn"
+  if docker exec "$MTU-client" ip route get "$SERVER" | grep -q 'mtu 1400'; then
+    mtu_says why-mtu-remembered "$_warn"
+  else
+    fail why-mtu-remembered "the client did not remember the smaller path"
+  fi
   mtu_cleanup
 }
 

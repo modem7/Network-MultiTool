@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -65,7 +66,8 @@ func TestSilentTLSMeasuresMTU(t *testing.T) {
 	}
 	want(t, find(r, "mtu"), Warn, "to 127.0.0.1 was 1400 bytes")
 	if !strings.Contains(r.Verdict, "handshake gets no answer") || !strings.Contains(r.Verdict, "up to 1400 of 1500 bytes") ||
-		!strings.Contains(r.Verdict, "an MTU problem") || strings.Contains(r.Verdict, "tracepath") {
+		!strings.Contains(r.Verdict, "an MTU problem") || !strings.Contains(r.Verdict, "or the port does not speak TLS") ||
+		strings.Contains(r.Verdict, "tracepath") {
 		t.Errorf("verdict %q", r.Verdict)
 	}
 	if r.ExitCode() != 1 {
@@ -101,7 +103,8 @@ func TestHTTPSilentMeasures(t *testing.T) {
 	r := check(t, "http://"+silentPort(t), probeEnv(1500, path(1400)))
 	want(t, find(r, "mtu"), Warn, "to 127.0.0.1 was 1400 bytes")
 	if !strings.Contains(r.Verdict, "no response came in time") || !strings.Contains(r.Verdict, "up to 1400 of 1500 bytes") ||
-		!strings.Contains(r.Verdict, "an MTU problem") || strings.Contains(r.Verdict, "tracepath") {
+		!strings.Contains(r.Verdict, "an MTU problem") || !strings.Contains(r.Verdict, "or the application is slow or stuck") ||
+		strings.Contains(r.Verdict, "tracepath") {
 		t.Errorf("verdict %q", r.Verdict)
 	}
 
@@ -150,6 +153,46 @@ func TestNoMTUCheckWhenNotSuspect(t *testing.T) {
 	for _, target := range []string{"tls://" + refused, page, "tls://" + strings.TrimPrefix(page, "http://")} {
 		if r := check(t, target, env); find(r, "mtu").Name != "" {
 			t.Errorf("%s: %s", target, names(r))
+		}
+	}
+}
+
+// A finished handshake already carried large packets, so a slow application is not measured.
+func TestSilentHTTPAfterTLSIsNotMeasured(t *testing.T) {
+	a := newAuthority(t)
+	stuck := make(chan struct{})
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stuck }))
+	s.TLS = &tls.Config{Certificates: []tls.Certificate{goodCert(t, a)}}
+	s.StartTLS()
+	defer s.Close()
+	defer close(stuck)
+	env := probeEnv(1500, func(context.Context, netip.Addr, int) (bool, error) {
+		t.Error("pinged")
+		return true, nil
+	})
+	env.Roots = a.pool
+	r := check(t, s.URL, env)
+	want(t, find(r, "tls"), OK)
+	want(t, find(r, "http"), Fail, "no response within")
+	if got := names(r); got != "route tcp tls http" {
+		t.Errorf("checks %q", got)
+	}
+	if r.Verdict != "The port opens but no response came in time. Likely: the application is slow or stuck." {
+		t.Errorf("verdict %q", r.Verdict)
+	}
+}
+
+// Nothing gets too big for a path on the loopback interface.
+func TestLoopbackIsNotMeasured(t *testing.T) {
+	env := probeEnv(65536, func(context.Context, netip.Addr, int) (bool, error) {
+		t.Error("pinged")
+		return true, nil
+	})
+	env.Route = func(context.Context, netip.Addr) (Route, error) { return Route{Dev: "lo", Source: "127.0.0.1"}, nil }
+	for scheme, verdict := range map[string]string{"tls://": silentTLSVerdict, "http://": silentHTTPVerdict} {
+		r := check(t, scheme+silentPort(t), env)
+		if find(r, "mtu").Name != "" || r.Verdict != verdict {
+			t.Errorf("%s: %q %q", scheme, names(r), r.Verdict)
 		}
 	}
 }

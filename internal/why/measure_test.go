@@ -191,70 +191,144 @@ func TestMTUStopped(t *testing.T) {
 // Every mix of outcomes for the sizes of one round ends, and says only what the pings showed.
 func TestMTUEveryOutcome(t *testing.T) {
 	const small, link = 576, 580
-	kinds := []string{"reply", "lost once", "lost", "silent once", "silent", "error"}
+	// How many pings of a size are lost before one gets a reply; never is all of them.
+	const never = 1 << 20
+	kinds := []struct {
+		lost   int
+		silent bool // until its time is up, and not at once
+		err    error
+	}{{lost: 0}, {lost: 1}, {lost: 2}, {lost: never}, {lost: never, silent: true}, {err: errNoPing}}
 	n := link - small + 1
 	total := 1
 	for range n {
 		total *= len(kinds)
 	}
 	for mix := range total {
-		outcome := map[int]string{}
+		at := map[int]int{}
 		for i, rest := 0, mix; i < n; i, rest = i+1, rest/len(kinds) {
-			outcome[small+i] = kinds[rest%len(kinds)]
+			at[small+i] = rest % len(kinds)
 		}
-		replies := func(size int) bool {
-			return outcome[size] == "reply" || strings.HasSuffix(outcome[size], "once")
-		}
+		replies := func(size int) bool { return kinds[at[size]].err == nil && kinds[at[size]].lost < 2 }
 		synctest.Test(t, func(t *testing.T) {
 			var mu sync.Mutex
-			tried := map[int]bool{}
+			tried := map[int]int{}
 			c := measured(probeEnv(link, func(ctx context.Context, _ netip.Addr, size int) (bool, error) {
 				mu.Lock()
-				again := tried[size]
-				tried[size] = true
+				before := tried[size]
+				tried[size]++
 				mu.Unlock()
-				switch outcome[size] {
-				case "error":
-					return false, errNoPing
-				case "silent":
+				kind := kinds[at[size]]
+				if kind.silent {
 					<-ctx.Done()
-				case "silent once":
-					if !again {
-						<-ctx.Done()
-					}
 				}
-				return replies(size) && (again || outcome[size] == "reply"), nil
+				return kind.err == nil && before >= kind.lost, kind.err
 			}))
 
 			var status Status
 			var evidence string
-			largest, failed := 0, false
-			for size := small; size <= link; size++ {
+			largest, failed := small, false
+			for size := small + 1; size <= link; size++ {
 				if replies(size) {
 					largest = size
 				}
-				failed = failed || size > small && size < link && outcome[size] == "error"
+				failed = failed || kinds[at[size]].err != nil
 			}
+			lost := func(size int) bool { return kinds[at[size]].lost == 2 }
 			switch {
-			case outcome[small] == "error":
+			case kinds[at[small]].err != nil:
 				status, evidence = Skip, "cannot tell"
 			case !replies(small):
 				status, evidence = Skip, "no reply"
-			case outcome[link] == "error":
-				status, evidence = Skip, "cannot tell"
 			case replies(link):
 				status, evidence = OK, "580 bytes"
 			case failed:
-				status, evidence = Skip, "cannot tell"
+				status, evidence = Skip, "cannot tell: ping failed"
+			case lost(link) || lost(largest+1):
+				status, evidence = Skip, "pings are being lost"
 			default:
 				status, evidence = Warn, fmt.Sprintf(" was %d bytes", largest)
 			}
 			if c.Status != status || !strings.Contains(c.Evidence, evidence) {
-				t.Errorf("%v: %s %q, want %s %q", outcome, c.Status, c.Evidence, status, evidence)
+				t.Errorf("%v: %s %q, want %s %q", at, c.Status, c.Evidence, status, evidence)
 			}
 		})
 		if t.Failed() {
 			return
+		}
+	}
+}
+
+// A size that got a reply after all was not too big, so there is no number to give.
+func TestMTULostPings(t *testing.T) {
+	for _, unlucky := range []int{1500, 1401} {
+		var mu sync.Mutex
+		tried := 0
+		c := measured(probeEnv(1500, func(_ context.Context, _ netip.Addr, n int) (bool, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if n == unlucky {
+				tried++
+				return tried > 2, nil
+			}
+			return n <= 1400, nil
+		}))
+		want(t, c, Skip, "cannot tell: pings are being lost")
+	}
+}
+
+// A route can have an MTU of its own, and then nothing larger is sent.
+func TestMTUOfTheRoute(t *testing.T) {
+	env := probeEnv(1500, path(1450))
+	route := func(mtu int, err error) {
+		env.RouteMTU = func(_ context.Context, a netip.Addr, dev string) (int, error) {
+			if a != far4 || dev != "eth0" {
+				t.Errorf("asked about %s dev %s", a, dev)
+			}
+			return mtu, err
+		}
+	}
+	route(1450, nil)
+	want(t, measured(env), OK, "full-size packets (1450 bytes, the route's MTU) reach")
+	env.Probe = path(1400)
+	want(t, measured(env), Warn, " was 1400 bytes, below the route's MTU of 1450")
+	for _, none := range []int{0, 9000} {
+		route(none, nil)
+		want(t, measured(env), Warn, "below the interface MTU of 1500")
+	}
+	route(0, errors.New("no ip"))
+	want(t, measured(env), Skip, "cannot tell", "route")
+}
+
+func TestParseRouteMTU(t *testing.T) {
+	for _, c := range []struct {
+		out  string
+		want int
+		ok   bool
+	}{
+		{`[{"dst":"default","gateway":"172.17.0.1","dev":"eth0","flags":[]}]`, 0, true},
+		{`[{"dst":"default","gateway":"172.17.0.1","dev":"eth0","flags":[],"metrics":[{"mtu":1450}]}]`, 1450, true},
+		{`[{"dst":"default","gateway":"fe80::1","dev":"eth0","metric":1024,"flags":[],"metrics":[{"mtu":1420,"advmss":1360}],"pref":"medium"}]`, 1420, true},
+		{`[{"dst":"192.0.2.1","dev":"eth0","flags":[],"metrics":[{"window":100}]}]`, 0, true},
+		// A cached path MTU is what the network said, not how the route is set.
+		{`[{"dst":"192.0.2.1","gateway":"172.17.0.1","dev":"eth0","prefsrc":"172.17.0.2","flags":[],"uid":0,"cache":[],"expires":599,"metrics":[{"mtu":1400}]}]`, 0, false},
+		{`[]`, 0, false},
+		{`nonsense`, 0, false},
+	} {
+		got, err := parseRouteMTU([]byte(c.out))
+		if got != c.want || (err == nil) != c.ok {
+			t.Errorf("%s: got %d %v", c.out, got, err)
+		}
+	}
+}
+
+// Without fibmatch, ip gives a cached path MTU as if it were the route's.
+func TestRouteMTUArgs(t *testing.T) {
+	for a, want := range map[string]string{
+		"192.0.2.1":    "-j route get fibmatch 192.0.2.1",
+		"fe80::1%eth0": "-j route get fibmatch fe80::1 oif eth0",
+	} {
+		if got := strings.Join(routeMTUArgs(netip.MustParseAddr(a)), " "); got != want {
+			t.Errorf("got %q, want %q", got, want)
 		}
 	}
 }
@@ -296,7 +370,7 @@ func TestProbeArgs(t *testing.T) {
 
 func TestSystemEnvMeasures(t *testing.T) {
 	env := SystemEnv()
-	if env.Probe == nil || env.LinkMTU == nil {
+	if env.Probe == nil || env.LinkMTU == nil || env.RouteMTU == nil {
 		t.Fatal("the measurement is off")
 	}
 	if _, err := env.LinkMTU("no-such-device"); err == nil {

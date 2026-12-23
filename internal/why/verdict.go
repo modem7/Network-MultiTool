@@ -93,7 +93,7 @@ func silentTLS(r Result) string {
 	const silent = "The port opens but the TLS handshake gets no answer"
 	switch c := mtuCheck(r); c.Status {
 	case Warn:
-		return silent + smallerPath(c)
+		return silent + smallerPath(c, "the port does not speak TLS")
 	case OK:
 		return silent + ". Full-size packets reach the target, so large packets may be lost on the way back (an MTU problem, common with a VPN or tunnel), or the port does not speak TLS. tracepath can show the path MTU."
 	}
@@ -105,15 +105,16 @@ func silentHTTP(r Result) string {
 	const silent = "The port opens but no response came in time"
 	switch c := mtuCheck(r); c.Status {
 	case Warn:
-		return silent + smallerPath(c)
+		return silent + smallerPath(c, "the application is slow or stuck")
 	case OK:
 		return silent + ". Full-size packets reach the target. Likely: the application is slow or stuck, or large replies are lost on the way back (an MTU problem; tracepath can show the path MTU)."
 	}
 	return silent + ". Likely: the application is slow or stuck, or large replies are lost on the way (an MTU problem; tracepath can show the path MTU)."
 }
 
-func smallerPath(c Check) string {
-	return fmt.Sprintf(", and only pings up to %d of %d bytes got through. Likely: an MTU problem, common with a VPN or tunnel.", c.passed, c.link)
+// smallerPath says what a warning found; or is the other thing that could be the cause.
+func smallerPath(c Check, or string) string {
+	return fmt.Sprintf(", and only pings up to %d of %d bytes got through. Likely: an MTU problem, common with a VPN or tunnel, or %s.", c.passed, c.link, or)
 }
 
 func mtuCheck(r Result) Check {

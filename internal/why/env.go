@@ -30,8 +30,9 @@ type Env struct {
 
 	// What measures the path MTU; nil measures nothing. Probe sends one ping that may not be fragmented,
 	// of size bytes with its headers. False is no reply or too big; an error means it could not tell.
-	Probe   func(ctx context.Context, a netip.Addr, size int) (bool, error)
-	LinkMTU func(dev string) (int, error)
+	Probe    func(ctx context.Context, a netip.Addr, size int) (bool, error)
+	LinkMTU  func(dev string) (int, error)
+	RouteMTU func(ctx context.Context, a netip.Addr, dev string) (int, error) // as set on the route, 0 for not set; nil is 0
 
 	// Only a watch uses these.
 	Gateways func(ctx context.Context) ([]Route, error)            // the default routes
@@ -62,6 +63,7 @@ func SystemEnv() Env {
 		Getenv:    os.Getenv,
 		Probe:     systemProbe,
 		LinkMTU:   systemLinkMTU,
+		RouteMTU:  systemRouteMTU,
 		Gateways:  systemGateways,
 		Ping:      systemPing,
 		Ask:       systemAsk,

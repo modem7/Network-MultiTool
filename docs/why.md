@@ -29,7 +29,7 @@ or, from 2.7.0, [`smtp`, `imap` or `ldap`](#starttls)), `host:port` or a bare ho
 | `starttls` | From 2.7.0: whether the server switches the plain connection to TLS | `smtp`, `imap`, `ldap` |
 | `tls` | Chain, name and expiry (warns under 14 days) | `https`, `tls`, `host:443`, `smtp`, `imap`, `ldap` |
 | `http` | One `GET`: status, redirect, time, clock difference | `http`, `https` |
-| `mtu` | After 2.8.0: the largest packet that reaches the target ([more](#mtu)) | an open port that gives no answer to TLS or HTTP |
+| `mtu` | After 2.8.0: the largest ping that gets a reply ([more](#mtu)) | no answer to TLS, or to HTTP when no `tls` check passed |
 
 - From 2.8.0, `dns` and `compare` say "no such name" (`dns` may say "no addresses") only when both the IPv4 and
   the IPv6 question were answered so. If one failed, they report the failure. A name with only one of the two is `ok`.
@@ -76,22 +76,28 @@ or, from 2.7.0, [`smtp`, `imap` or `ldap`](#starttls)), `host:port` or a bare ho
 ## MTU
 
 A smaller MTU on the way, as in a VPN or tunnel, can lose large packets without a word: the port opens, and then
-TLS or HTTP gets no answer. After 2.8.0, when that is what the verdict would suggest, `why` pings the address that
-failed with packets that may not be fragmented, and adds an `mtu` check:
+TLS or HTTP gets no answer. After 2.8.0, when the TLS handshake gets no answer, or HTTP gets none and no `tls` check
+passed (in practice, plain `http://`), `why` pings the address that failed with packets that may not be fragmented, and
+adds an `mtu` check:
 
 | Status | Means |
 |---|---|
-| `warn` | Only smaller packets get through. It gives the largest ping that did, and the interface MTU |
+| `warn` | Only smaller pings get a reply. It gives the largest that did, and the MTU of the interface or route |
 | `ok` | Full-size packets reach the target |
-| `skip` | It cannot tell, and says why: no reply to a small ping, ping is not permitted, or no time left |
+| `skip` | It cannot tell, and says why: no reply to a small ping, ping is not permitted, pings are being lost, or no time left |
 
-- It measures the way there. `ok` does not show that large packets get back, and the certificates of a TLS
-  handshake travel that way, so the verdict then still suggests an MTU problem on the way back.
+- Full size is the interface MTU, or the MTU set on the route if that is smaller.
+- A `warn` can come from either direction: a large ping lost on the way there and a large reply lost on the way back
+  look the same. A firewall that drops large pings looks like that too.
+- `ok` does not show that large packets get back, because a target may send its reply in fragments. The certificates of
+  a TLS handshake travel that way, so the verdict then still suggests an MTU problem on the way back.
 - It never fails, so it does not change the exit code. On `skip` the verdict is the same as without it.
-- Sizes are of the whole IP packet, headers included. A size counts as too big after two pings without a reply.
+- Sizes are of the whole IP packet, headers included. A size counts as too big after two pings without a reply, and before a
+  `warn` the two sizes that decide it are tried again.
 - It takes at most 12 seconds more, whatever `--timeout` is; about 2 when the target does not answer pings.
-- Ping needs no capabilities where the container's `net.ipv4.ping_group_range` covers the user, as Docker usually sets it.
+- Ping needs no capabilities where the container's `net.ipv4.ping_group_range` covers the user's group, as Docker usually sets it.
   Where it does not and `NET_RAW` is dropped, `mtu` is `skip`.
+- A target on the loopback interface is not measured.
 - `why mcp` measures too. `why watch` and `why tui` do not.
 
 ## STARTTLS
@@ -273,7 +279,7 @@ docker run --rm -it -v "$PWD/targets.txt:/targets.txt:ro" modem7/network-multito
 | Key | What it does |
 |---|---|
 | up, down or `k`, `j` | Select a target; in the details, scroll |
-| `enter`, `esc` | Show what `why TARGET` would print for the row; go back |
+| `enter`, `esc` | Show what `why TARGET` would print for the row, without the `mtu` check; go back |
 | `a`, `d` | Add a target (typed or pasted); delete the selected one |
 | `r`, `R` | Test the selected row again; test all of them |
 | `q`, Ctrl-C | Quit |

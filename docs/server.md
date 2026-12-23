@@ -32,7 +32,9 @@ docker run -d --network host -e HTTP_PORT=1180 -e HTTPS_PORT=11443 modem7/networ
 | `why link` on the host's interfaces (Linux only) | `--network host`; no capability |
 | The host's interfaces, firewall, DHCP or mDNS | `--network host`, with the capabilities above |
 
-Without `NET_RAW`, `mtr` and `fping` do not start at all.
+Without `NET_RAW`, `mtr` and `fping` do not start at all. `ping` still works if the container's
+`net.ipv4.ping_group_range` covers the user's group. Docker sets it to cover every group, unless it runs rootless or
+with user namespaces, or the container uses `--network host`.
 
 `chronyc` talks to a running `chronyd`, which the image does not start; `chronyd -Q 'server pool.ntp.org iburst'`
 reports the clock offset without one. `avahi-browse` needs the host's Avahi daemon, through its D-Bus
