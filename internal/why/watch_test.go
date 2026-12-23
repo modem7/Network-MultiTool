@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -383,6 +384,9 @@ func TestAskDNS(t *testing.T) {
 		t.Errorf("wrong id: %v", err)
 	}
 
+	if runtime.GOOS == "windows" {
+		return // Go hides a UDP "port closed" error there: https://go.dev/issue/5834
+	}
 	gone, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -350,7 +351,9 @@ func TestLinkBadName(t *testing.T) {
 	f := newSys(t)
 	f.nic("eth0")
 	f.write("class/net/bonding_masters", "")
-	f.nic("a\x02b") // the kernel allows control characters, which would break redaction
+	if runtime.GOOS != "windows" { // Windows has no such folder names
+		f.nic("a\x02b") // the kernel allows control characters, which would break redaction
+	}
 	for _, name := range []string{"..", ".", "a/b", "a\x02b", "../net/eth0", "bonding_masters", "eth9", "has space", "sixteen-chars-xx"} {
 		for _, redact := range []bool{false, true} {
 			_, err := OpenLink(context.Background(), name, time.Second, redact, f.env())
