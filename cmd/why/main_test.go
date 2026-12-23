@@ -30,6 +30,19 @@ func TestRunUsage(t *testing.T) {
 	}
 }
 
+func TestCompareDNSUsage(t *testing.T) {
+	for _, value := range []string{"nonsense", "", "1.1.1.1:53", "dns.example"} {
+		code, _, errOut := call("--compare-dns="+value, "a")
+		if code != 2 || errOut == "" || value != "" && strings.Contains(errOut, value) {
+			t.Errorf("%q: code %d, stderr %q", value, code, errOut)
+		}
+	}
+	code, out, errOut := call("--compare-dns", "192.0.2.99", "192.0.2.1", "--json")
+	if code == 2 || !strings.Contains(out, `"name": "compare"`) {
+		t.Errorf("code %d, out %q, stderr %q", code, out, errOut)
+	}
+}
+
 func TestRunErrorsHidePassword(t *testing.T) {
 	const url = "https://u:s3cret@nas/"
 	for _, args := range [][]string{{"--timeout", url}, {"--json=" + url, "nas"}, {"-" + url}, {"--timeout=" + url}} {

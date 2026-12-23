@@ -17,12 +17,13 @@ ok    http   200 in 2629 ms (certificate not verified)
 Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-04-12.
 ```
 
-`why [--json] [--redact] [--timeout DURATION] TARGET`, where `TARGET` is a URL (`http`, `https` or `tls`),
+`why [--json] [--redact] [--timeout DURATION] [--compare-dns SERVER] TARGET`, where `TARGET` is a URL (`http`, `https` or `tls`),
 `host:port` or a bare host.
 
 | Check | Looks at | Runs for |
 |---|---|---|
 | `dns` | Addresses returned and where they came from | a name |
+| `compare` | What a second DNS server says for the name | `--compare-dns` |
 | `route` | Source address, interface and gateway | all |
 | `tcp` | Each address: open, refused or timed out | a port is known |
 | `tls` | Chain, name and expiry (warns under 14 days) | `https`, `tls`, `host:443` |
@@ -36,6 +37,9 @@ Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-
   ports, dates and loopback addresses stay. Read the output before you post it. `why mcp` has no such option.
 - It only looks. It follows no redirect, reads no body, does not ping and needs no capabilities.
 - It uses no proxy, and says so if one is set.
+- From 2.6.0, `--compare-dns 1.1.1.1` (an IP address, asked on port 53) also asks that server, **which is sent the name, and may be sent it with your search domains added**. It is `ok` if
+  the two answers share an address or both have none, else `warn`: names behind a CDN often differ, so it is not
+  a fault. Later checks still use the configured resolver. A name in `/etc/hosts` is not compared.
 - A user name, password or query in a URL is never printed, and is not sent over a connection whose certificate
   did not verify.
 - `--timeout` limits each step (default `5s`); the name lookup gets that for each DNS server, up to 3. At most 8 addresses of a name are tested.

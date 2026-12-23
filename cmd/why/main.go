@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -21,7 +22,7 @@ import (
 
 var version = "dev" // set by the build
 
-const usage = `usage: why [--json] [--redact] [--timeout DURATION] TARGET
+const usage = `usage: why [--json] [--redact] [--timeout DURATION] [--compare-dns SERVER] TARGET
        why link [INTERFACE]    watch a Linux host's interface for drops; why link --help
        why watch [--interval DURATION] [--for DURATION] [options] TARGET
                   repeat the checks, with the gateway and DNS resolver, and print what changes
@@ -32,6 +33,7 @@ TARGET is a URL (http, https or tls), host:port or a bare host.
   --json              print one JSON object
   --redact            swap addresses and names for placeholders, to share the output
   --timeout DURATION  limit for each network step (default 5s)
+  --compare-dns SERVER  also ask this DNS server (an IP address) for the name; not for watch or tui
   --interval DURATION time between rounds of a watch (default 10s, at least 1s)
   --for DURATION      end a watch after this long (default: at Ctrl-C)
 
@@ -62,6 +64,11 @@ func run(args []string, stdout, stderr io.Writer, env why.Env) int {
 	asJSON := fs.Bool("json", false, "")
 	redact := fs.Bool("redact", false, "")
 	timeout := fs.Duration("timeout", 5*time.Second, "")
+
+	fs.Func("compare-dns", "", func(value string) (err error) {
+		env.Compare, err = netip.ParseAddr(value)
+		return err
+	})
 
 	// The flag package stops at the first other argument, so carry on after each.
 	var targets []string

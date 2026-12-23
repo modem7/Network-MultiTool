@@ -253,6 +253,21 @@ check_why() {
     fail why-non-root "failed without root or capabilities"
   fi
 
+  run --rm "$IMAGE" why --compare-dns nonsense localhost >/dev/null 2>&1
+  _status=$?
+  if [ "$_status" = 2 ]; then
+    pass why-compare-bad
+  else
+    fail why-compare-bad "exit $_status"
+  fi
+
+  # localhost is in /etc/hosts, so no server is asked and no network is needed.
+  _out=$(run --rm "$IMAGE" why --compare-dns 192.0.2.1 localhost 2>&1)
+  case $_out in
+    *"skip  compare"*) pass why-compare-hosts ;;
+    *) fail why-compare-hosts "got: $_out" ;;
+  esac
+
   # The image's own certificate is self-signed: tls fails and http still answers.
   start || { fail why-self "did not start"; return; }
   _out=$(docker exec "$NAME" why --json https://localhost:443/)
