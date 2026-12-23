@@ -17,7 +17,7 @@ func verdict(r Result, t Target) string {
 				return "The name is not a valid host name. Likely: a typo."
 			}
 			if strings.HasPrefix(c.Evidence, "not looked up") {
-				return "The name was not looked up as typed, so nothing else could be tested."
+				return "The name was not looked up, so nothing else could be tested."
 			}
 			return "The lookup failed. Likely: the DNS server is down or cannot be reached from here."
 		case "route":

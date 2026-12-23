@@ -32,10 +32,9 @@ or, from 2.7.0, [`smtp`, `imap` or `ldap`](#starttls)), `host:port` or a bare ho
 
 - From 2.8.0, `dns` and `compare` say "no such name" (`dns` may say "no addresses") only when both the IPv4 and
   the IPv6 question were answered so. If one failed, they report the failure. A name with only one of the two is `ok`.
-- From 2.8.0, a name that is not sent to a DNS server as typed, and is not found some other way such as
-  `/etc/hosts`, is not called "no such name": `dns` says `not a valid name` (such as `a..b`) or
-  `not looked up as typed: .onion names are not sent to DNS servers without a search domain added`, and `compare`
-  is skipped. A `.onion` name with one of your search domains added may still be sent.
+- From 2.8.0, a name that is not sent to a DNS server, and is not found some other way such as `/etc/hosts`,
+  is not called "no such name": `dns` says `not a valid name` (such as `a..b`) or
+  `not looked up: .onion names are not sent to DNS servers`, and `compare` is skipped.
 - From 2.8.0, `dns` credits `/etc/hosts` as `compare` does (without case; a final dot matters only for a
   one-label name).
 - When the port opens but TLS or HTTP then gets no answer, the verdict suggests an MTU problem where that fits.

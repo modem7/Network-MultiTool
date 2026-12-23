@@ -36,7 +36,10 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 	none := false // the resolver answered, with nothing
 
 	var dnsErr *net.DNSError
-	nothing := err == nil && len(addrs) == 0 || errors.As(err, &dnsErr) && dnsErr.IsNotFound
+	// With no name to send, as for .onion, Go reports an AddrError and not "not found".
+	var addrErr *net.AddrError
+	nothing := err == nil && len(addrs) == 0 || errors.As(err, &dnsErr) && dnsErr.IsNotFound ||
+		errors.As(err, &addrErr) && unsent(host) != ""
 	switch {
 	case nothing && unsent(host) != "":
 		c.Evidence = unsent(host) // no resolver gave this answer
@@ -60,14 +63,13 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 	return c, addrs, none
 }
 
-// unsent says why Go sends no query for a name as typed, or "" when it does. A .onion name with a search
-// domain added may still be sent.
+// unsent says why no query is sent for a name, or "" when one is.
 func unsent(host string) string {
 	switch {
 	case !validName(host):
 		return "not a valid name"
 	case strings.HasSuffix(strings.ToLower(strings.TrimSuffix(host, ".")), ".onion"):
-		return "not looked up as typed: .onion names are not sent to DNS servers without a search domain added"
+		return "not looked up: .onion names are not sent to DNS servers"
 	}
 	return ""
 }

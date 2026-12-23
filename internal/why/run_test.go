@@ -121,9 +121,9 @@ func TestDNSHostsFile(t *testing.T) {
 
 // ParseTarget refuses some of these names, so the target is built by hand.
 func TestDNSNeverSent(t *testing.T) {
-	const onion = "not looked up as typed: .onion names are not sent to DNS servers without a search domain added"
+	const onion = "not looked up: .onion names are not sent to DNS servers"
 	const typo = "The name is not a valid host name. Likely: a typo."
-	const unasked = "The name was not looked up as typed, so nothing else could be tested."
+	const unasked = "The name was not looked up, so nothing else could be tested."
 	gone := &net.DNSError{Err: "no such host", IsNotFound: true}
 	for _, c := range []struct{ host, evidence, verdict string }{
 		{"a..b", "not a valid name", typo},

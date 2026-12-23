@@ -80,7 +80,7 @@ func TestCompareNeverSent(t *testing.T) {
 	}
 	for host, text := range map[string]string{
 		"a..b":    "not compared: not a valid name",
-		"x.onion": "not compared: not looked up as typed: .onion names are not sent to DNS servers without a search domain added",
+		"x.onion": "not compared: not looked up: .onion names are not sent to DNS servers",
 	} {
 		c := find(check(t, host, env), "compare")
 		want(t, c, Skip, text)
