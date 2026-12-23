@@ -73,23 +73,90 @@ check() {
   done
 }
 
+# start NAME COMMAND...: run it in the background, keeping its output.
+jobs=""
+start() {
+  _name=$1
+  shift
+  "$@" >"$WORK/$_name.log" 2>&1 &
+  jobs="$jobs $!:$_name"
+}
+
+# finish: wait for every started job, print each one's output, fail if any failed.
+finish() {
+  _failed=""
+  for _job in $jobs; do
+    _status=0
+    wait "${_job%%:*}" || _status=$?
+    echo "== ${_job#*:}"
+    cat "$WORK/${_job#*:}.log"
+    [ "$_status" -eq 0 ] || _failed="$_failed ${_job#*:}"
+  done
+  jobs=""
+  [ -z "$_failed" ] || die "failed:$_failed"
+}
+
+# sign_image REPO TAG LIST: sign and verify, and write the platform digests to LIST.
+sign_image() {
+  digest=$(crane digest "$1:$2")
+  cosign sign --yes --recursive "$1@$digest"
+  # Nothing is promoted unless the signature verifies as published.
+  cosign verify --certificate-identity "$SIGNER@refs/tags/v$VERSION" \
+    --certificate-oidc-issuer "$ISSUER" "$1@$digest" >/dev/null
+  for platform in $PLATFORMS; do
+    digest=$(crane digest --platform="$platform" "$1:$2")
+    echo "$digest" >>"$3"
+  done
+}
+
+# sbom_of REPO DIGEST
+sbom_of() {
+  syft "registry:$1@$2" -o spdx-json >"$WORK/${2#sha256:}.spdx.json"
+}
+
+# attest_image REPO LIST: attest its SBOM to each platform digest in LIST.
+attest_image() {
+  while read -r digest; do
+    cosign attest --yes --type spdxjson \
+      --predicate "$WORK/${digest#sha256:}.spdx.json" "$1@$digest" </dev/null # the loop's list is not for cosign
+  done <"$2"
+}
+
+# The images are done in parallel, in three rounds: a failed round stops the rest.
 sign() {
   valid_version
-  for repo in "$HUB" "$GHCR"; do
-    for tag in "$VERSION" "$VERSION-extra" "$VERSION-full"; do
-      digest=$(crane digest "$repo:$tag")
-      cosign sign --yes --recursive "$repo@$digest"
-      # Nothing is promoted unless the signature verifies as published.
-      cosign verify --certificate-identity "$SIGNER@refs/tags/v$VERSION" \
-        --certificate-oidc-issuer "$ISSUER" "$repo@$digest" >/dev/null
-      for platform in $PLATFORMS; do
-        digest=$(crane digest --platform="$platform" "$repo:$tag")
-        syft "registry:$repo@$digest" -o spdx-json >"$WORK/sbom.json"
-        cosign attest --yes --type spdxjson \
-          --predicate "$WORK/sbom.json" "$repo@$digest"
-      done
-    done
+  # Fetch the Sigstore trust root once, so the parallel jobs do not race to write it.
+  cosign initialize
+  images=""
+  for tag in "$VERSION" "$VERSION-extra" "$VERSION-full"; do
+    start "sign-hub-$tag" sign_image "$HUB" "$tag" "$WORK/hub-$tag.digests"
+    start "sign-ghcr-$tag" sign_image "$GHCR" "$tag" "$WORK/ghcr-$tag.digests"
+    images="$images $HUB,hub-$tag $GHCR,ghcr-$tag"
   done
+  finish
+
+  # One SBOM for each digest, however many registries hold it. syft unpacks the
+  # whole image, so three at a time to stay within a hosted runner.
+  seen=" "
+  running=0
+  for image in $images; do
+    while read -r digest; do
+      case $seen in *" $digest "*) continue ;; esac
+      seen="$seen$digest "
+      start "sbom-${digest#sha256:}" sbom_of "${image%,*}" "$digest"
+      running=$((running + 1))
+      if [ "$running" -eq 3 ]; then
+        finish
+        running=0
+      fi
+    done <"$WORK/${image#*,}.digests"
+  done
+  finish
+
+  for image in $images; do
+    start "attest-${image#*,}" attest_image "${image%,*}" "$WORK/${image#*,}.digests"
+  done
+  finish
 }
 
 # move REPO TAG NEW_TAG...

@@ -7,6 +7,7 @@ A container image of network troubleshooting tools with a small nginx test serve
 | Path | What it is |
 |---|---|
 | `Dockerfile` | Three targets: `minimal`, `extra` on top of it, and `full` on top of `extra` |
+| `docker-bake.hcl` | What a release builds and pushes: the three images, their platforms, tags and provenance |
 | `cmd/why/`, `internal/why/` | The `why` command, in `full`. `internal/why/` uses the standard library only |
 | `internal/mcpserver/` | `why mcp`, on the official Go MCP SDK |
 | `internal/tui/` | The board of `why tui`, on Bubble Tea |
