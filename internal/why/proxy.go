@@ -259,6 +259,8 @@ func (p *Proxy) open(ctx context.Context, t Target, a netip.Addr, timeout time.D
 		refused = fmt.Sprintf("no answer to CONNECT within %s", timeout)
 	case errors.Is(err, errLongAnswer):
 		refused = err.Error()
+	case err != nil && ended(err):
+		refused = connectEnded + mark(markError, env.errorText(err))
 	case err != nil:
 		refused = "no usable answer to CONNECT: " + mark(markError, env.errorText(err))
 	case code < 200 || code > 299:
@@ -279,6 +281,20 @@ func (p *Proxy) open(ctx context.Context, t Target, a netip.Addr, timeout time.D
 	d.took, d.timed = time.Since(start), true
 	d.Evidence = strconv.Itoa(code) + ": the proxy opened a tunnel to the target" + certificate
 	return tunnel, d
+}
+
+// What evidence starts with when the other end broke off the connection instead of answering.
+const (
+	connectEnded = "no usable answer to CONNECT, the connection ended: "
+	requestEnded = "no response, the connection ended: "
+)
+
+// ended is true for an error of the connection and not of what was read from it. A proxy that wants a
+// client certificate may send a TLS alert, and that can be lost, so an end of any kind counts.
+func ended(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		err.Error() == "http: server closed idle connection" // net/http has no type for it
 }
 
 // refusal says what a code means. Nothing else of the answer is shown.
@@ -423,7 +439,7 @@ func proxyVerdict(c Check, t Target) string {
 		return "The target gave no answer through the proxy. Likely: the target is slow, stuck or down, or the proxy cannot reach it."
 	}
 	if c.Name == "http" && direct(t) {
-		if strings.HasPrefix(evidence, "no response: ") && strings.Contains(evidence, "certificate required") {
+		if wantsCertificate(evidence) {
 			return needsCertificate + evidence + "."
 		}
 		for _, code := range []string{"502 ", "503 ", "504 "} {
@@ -440,9 +456,9 @@ const needsCertificate = "The proxy refuses connections without a client certifi
 // wantsCertificate is true when a proxy that asked for a client certificate ended the connection. One
 // that only asks can fail for another reason.
 func wantsCertificate(evidence string) bool {
-	ended := strings.HasPrefix(evidence, "handshake failed") ||
-		strings.HasPrefix(evidence, "no usable answer") && strings.Contains(evidence, "remote error: tls:")
-	return ended && (strings.HasSuffix(evidence, "; "+asksCertificate) || strings.HasSuffix(evidence, "; "+sentNoCertificate))
+	over := strings.HasPrefix(evidence, "handshake failed") || strings.HasPrefix(evidence, connectEnded) ||
+		strings.HasPrefix(evidence, requestEnded)
+	return over && (strings.HasSuffix(evidence, "; "+asksCertificate) || strings.HasSuffix(evidence, "; "+sentNoCertificate))
 }
 
 // refusalVerdict is the sentence for what refusal gives, and for a name that was not sent.

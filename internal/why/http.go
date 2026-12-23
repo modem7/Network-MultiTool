@@ -19,6 +19,7 @@ const maxSkew = 5 * time.Minute
 func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeout time.Duration, env Env) Check {
 	c := Check{Name: "http", Status: Fail, Details: []Detail{}, to: a}
 	var through net.Conn
+	asked := false // the proxy asked for a client certificate
 	if env.Proxy != nil {
 		conn, opened := env.Proxy.open(ctx, t, a, timeout, env)
 		if conn == nil {
@@ -26,7 +27,7 @@ func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeo
 			return c
 		}
 		defer conn.Close()
-		through = conn
+		through, asked = conn, opened.Evidence == sentNoCertificate
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -76,6 +77,8 @@ func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeo
 		// Closing the connection to a proxy at the timeout can be what ends the request.
 		if errors.Is(err, context.DeadlineExceeded) || through != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			c.Evidence = fmt.Sprintf("no response within %s", timeout)
+		} else if asked && direct(t) && ended(err) {
+			c.Evidence = requestEnded + mark(markError, env.errorText(err)) + "; " + sentNoCertificate
 		} else {
 			c.Evidence = "no response: " + mark(markError, env.errorText(err))
 		}

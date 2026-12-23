@@ -956,9 +956,17 @@ func TestProxyErrorKindOnly(t *testing.T) {
 
 func TestProxyWantsClientCertificate(t *testing.T) {
 	a := newAuthority(t)
-	for _, version := range []uint16{tls.VersionTLS12, tls.VersionTLS13} {
+	for i := range 60 { // how the end of the connection shows differs from run to run
+		// The last kind takes the request and hangs up without a word.
+		version, auth := uint16(tls.VersionTLS12), tls.RequireAnyClientCert
+		if i%3 > 0 {
+			version = tls.VersionTLS13
+		}
+		if i%3 == 2 {
+			auth = tls.RequestClientCert
+		}
 		l, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{*proxyCert(t, a, "proxy.lan")},
-			ClientAuth: tls.RequireAnyClientCert, MaxVersion: version})
+			ClientAuth: auth, MaxVersion: version})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -970,8 +978,9 @@ func TestProxyWantsClientCertificate(t *testing.T) {
 					return
 				}
 				go func() {
-					c.(*tls.Conn).Handshake()
-					time.Sleep(200 * time.Millisecond) // so that the alert is read before a reset
+					if c.(*tls.Conn).Handshake() == nil {
+						http.ReadRequest(bufio.NewReader(c))
+					}
 					c.Close()
 				}()
 			}
@@ -984,7 +993,7 @@ func TestProxyWantsClientCertificate(t *testing.T) {
 				parsed, _ := ParseTarget(target)
 				for _, r := range []Result{r, Redact(r, parsed)} {
 					if !strings.HasPrefix(r.Verdict, "The proxy refuses connections without a client certificate") {
-						t.Errorf("%x %s: %s", version, target, printed(r))
+						t.Errorf("%x %d %q %s: %s", version, auth, user, target, printed(r))
 					}
 				}
 			}
