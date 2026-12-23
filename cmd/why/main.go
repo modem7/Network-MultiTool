@@ -27,6 +27,7 @@ const usage = `usage: why [--json] [--redact] [--timeout DURATION] [--compare-dn
        why watch [--interval DURATION] [--for DURATION] [options] TARGET
                   repeat the checks, with the gateway and DNS resolver; print changes, then timings
        why mcp    serve these checks to an AI agent on stdin and stdout; WHY_ALLOW lists what it may test
+                  and WHY_COMPARE_DNS the DNS servers it may compare a name at
        why tui [TARGET...]  test several targets side by side; why tui --help for more
 
 TARGET is a URL (http, https, tls, smtp, imap or ldap), host:port or a bare host.
@@ -153,8 +154,13 @@ func serve(args []string, stderr io.Writer, env why.Env) int {
 		fmt.Fprintf(stderr, "why: WHY_ALLOW: %v\n", err)
 		return 2
 	}
-	fmt.Fprintf(stderr, "why mcp %s: WHY_ALLOW entries: %d\n", version, allow.Size())
-	err = mcpserver.New(allow, env, version).Run(context.Background(), &mcp.StdioTransport{})
+	servers, err := why.ParseServers(env.Getenv("WHY_COMPARE_DNS"))
+	if err != nil {
+		fmt.Fprintf(stderr, "why: WHY_COMPARE_DNS: %v\n", err)
+		return 2
+	}
+	fmt.Fprintf(stderr, "why mcp %s: WHY_ALLOW entries: %d, WHY_COMPARE_DNS servers: %d\n", version, allow.Size(), len(servers))
+	err = mcpserver.New(allow, servers, env, version).Run(context.Background(), &mcp.StdioTransport{})
 	if err != nil && !errors.Is(err, io.EOF) {
 		fmt.Fprintf(stderr, "why: %v\n", err)
 		return 1

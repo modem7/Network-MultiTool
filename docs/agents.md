@@ -47,3 +47,17 @@ check passed (in practice, plain `http://`), `why`, `why_tls` and `why_http` als
 
 These limits hold only when this server is the agent's one way in, started by a command you wrote into
 its configuration. An agent that can run `docker` or `kubectl` itself can get round them.
+
+## Comparing with a second DNS server
+
+After 2.8.0, `why` and `why_dns` can set the resolver's answer beside that of a second DNS server, as
+[`--compare-dns`](why.md) does. It is off until you set `WHY_COMPARE_DNS` to the IP addresses of the servers an agent
+may ask, separated by commas or spaces, for example `-e WHY_COMPARE_DNS=192.168.1.1,1.1.1.1`.
+
+The agent then passes `compare_dns` with one of those addresses; the two tools' descriptions name them. Any other
+value is refused before anything is sent. The server is asked on port 53 for the name, which must be in `WHY_ALLOW`,
+and also for the name with your search domains added, so a public server learns those domains. Its answer is shown
+as untrusted text, and the addresses in it are not connected to.
+
+`why mcp` does not start if the list holds anything but IP addresses, or an address that is never tested (above).
+That includes `168.63.129.16`, which is also Azure's DNS server.

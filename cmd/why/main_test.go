@@ -218,3 +218,18 @@ func TestUsageNamesProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPBadCompareList(t *testing.T) {
+	for _, value := range []string{"dns.example", "169.254.169.254"} {
+		env := why.Env{Getenv: func(k string) string {
+			if k == "WHY_COMPARE_DNS" {
+				return value
+			}
+			return ""
+		}}
+		var out, errOut strings.Builder
+		if code := run([]string{"mcp"}, &out, &errOut, env); code != 2 || out.Len() != 0 || !strings.Contains(errOut.String(), "WHY_COMPARE_DNS") {
+			t.Errorf("%s: %d %q %q", value, code, out.String(), errOut.String())
+		}
+	}
+}

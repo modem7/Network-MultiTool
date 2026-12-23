@@ -68,6 +68,8 @@ Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-
 - From 2.6.0, `--compare-dns 1.1.1.1` (an IP address, asked on port 53) also asks that server, **which is sent the name, and may be sent it with your search domains added**. It is `ok` if
   the two answers share an address or both have none, else `warn`: names behind a CDN often differ, so it is not
   a fault. Later checks still use the configured resolver. A name in `/etc/hosts` is not compared.
+- After 2.8.0, [`why mcp`](agents.md#comparing-with-a-second-dns-server) offers this as `compare_dns`, only for the
+  servers listed in `WHY_COMPARE_DNS`.
 - A user name, password or query in a URL is never printed, and is not sent over a connection whose certificate
   did not verify.
 - `--timeout` limits each step (default `5s`); the name lookup gets that for each DNS server, up to 3. At most 8 addresses of a name are tested.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,14 +35,20 @@ type timeout struct {
 	Seconds *int `json:"timeout_seconds,omitempty" jsonschema:"limit for each network step, 1 to 30 (default 5)"`
 }
 
+type compare struct {
+	CompareDNS string `json:"compare_dns,omitempty" jsonschema:"also ask this DNS server for the name; only an address the person who set up this server listed in WHY_COMPARE_DNS"`
+}
+
 type allArgs struct {
 	Target string `json:"target" jsonschema:"a URL (http, https or tls), host:port or a bare host; no user name, password or query"`
 	timeout
+	compare
 }
 
 type dnsArgs struct {
 	Name string `json:"name" jsonschema:"the name to look up"`
 	timeout
+	compare
 }
 
 type routeArgs struct {
@@ -88,26 +95,34 @@ type output struct {
 }
 
 type server struct {
-	allow why.Allow
-	env   why.Env
-	slots chan struct{}
+	allow   why.Allow
+	servers []netip.Addr // the DNS servers a name may be compared at
+	env     why.Env
+	slots   chan struct{}
 }
 
-// New makes the server. Whatever env says, it never reaches an address that agents are refused.
-func New(allow why.Allow, env why.Env, version string) *mcp.Server {
+// New makes the server. Whatever env says, it never reaches an address that agents are refused, and it
+// compares a name only at one of servers, which come from why.ParseServers.
+func New(allow why.Allow, servers []netip.Addr, env why.Env, version string) *mcp.Server {
 	env.Refuse = why.Refused
-	s := &server{allow: allow, env: env, slots: make(chan struct{}, atOnce)}
+	env.Compare = netip.Addr{}
+	s := &server{allow: allow, servers: servers, env: env, slots: make(chan struct{}, atOnce)}
 	m := mcp.NewServer(&mcp.Implementation{Name: "why", Version: version}, &mcp.ServerOptions{Instructions: instructions})
 
-	add(m, "why", "Find where a connection to a target fails: name, route, TCP, TLS and HTTP, with a verdict."+measured,
+	compared := ""
+	if len(servers) > 0 {
+		compared = " compare_dns sets the answer beside that of one of these DNS servers: " + s.listed() + "."
+	}
+
+	add(m, "why", "Find where a connection to a target fails: name, route, TCP, TLS and HTTP, with a verdict."+measured+compared,
 		func(ctx context.Context, in allArgs) (output, error) {
 			t, err := parse(in.Target)
 			if err != nil {
 				return output{}, err
 			}
-			return s.run(ctx, t, "", in.Seconds)
+			return s.run(ctx, t, "", in.Seconds, in.CompareDNS)
 		})
-	add(m, "why_dns", "Look a name up and say which addresses come back and from where.",
+	add(m, "why_dns", "Look a name up and say which addresses come back and from where."+compared,
 		func(ctx context.Context, in dnsArgs) (output, error) {
 			t, err := hostOnly(in.Name)
 			if _, parsed := netip.ParseAddr(t.Host); err == nil && parsed == nil {
@@ -116,7 +131,7 @@ func New(allow why.Allow, env why.Env, version string) *mcp.Server {
 			if err != nil {
 				return output{}, err
 			}
-			return s.run(ctx, t, "dns", in.Seconds)
+			return s.run(ctx, t, "dns", in.Seconds, in.CompareDNS)
 		})
 	add(m, "why_route", "Say which interface and gateway lead to a host.",
 		func(ctx context.Context, in routeArgs) (output, error) {
@@ -124,7 +139,7 @@ func New(allow why.Allow, env why.Env, version string) *mcp.Server {
 			if err != nil {
 				return output{}, err
 			}
-			return s.run(ctx, t, "route", in.Seconds)
+			return s.run(ctx, t, "route", in.Seconds, "")
 		})
 	add(m, "why_tcp", "Say whether a TCP port is open, refused or silent.",
 		func(ctx context.Context, in tcpArgs) (output, error) {
@@ -132,7 +147,7 @@ func New(allow why.Allow, env why.Env, version string) *mcp.Server {
 			if err != nil {
 				return output{}, err
 			}
-			return s.run(ctx, t, "tcp", in.Seconds)
+			return s.run(ctx, t, "tcp", in.Seconds, "")
 		})
 	add(m, "why_tls", "Check a TLS certificate: chain, name and expiry."+measured,
 		func(ctx context.Context, in tlsArgs) (output, error) {
@@ -144,7 +159,7 @@ func New(allow why.Allow, env why.Env, version string) *mcp.Server {
 			if err != nil {
 				return output{}, err
 			}
-			return s.run(ctx, t, "tls", in.Seconds)
+			return s.run(ctx, t, "tls", in.Seconds, "")
 		})
 	add(m, "why_http", "Send one GET and report the status, redirect, time taken and clock difference."+measured,
 		func(ctx context.Context, in httpArgs) (output, error) {
@@ -156,9 +171,33 @@ func New(allow why.Allow, env why.Env, version string) *mcp.Server {
 			if err != nil {
 				return output{}, err
 			}
-			return s.run(ctx, t, "", in.Seconds)
+			return s.run(ctx, t, "", in.Seconds, "")
 		})
 	return m
+}
+
+func (s *server) listed() string {
+	text := make([]string, len(s.servers))
+	for i, a := range s.servers {
+		text[i] = a.String()
+	}
+	return strings.Join(text, ", ")
+}
+
+// compareAt gives the listed server that was asked for, or none when none was. Its error does not repeat the input.
+func (s *server) compareAt(asked string) (netip.Addr, error) {
+	if asked == "" {
+		return netip.Addr{}, nil
+	}
+	if len(s.servers) == 0 {
+		return netip.Addr{}, errors.New("compare_dns is off: the person who set up this server has not set WHY_COMPARE_DNS")
+	}
+	if a, err := netip.ParseAddr(asked); err == nil {
+		if i := slices.Index(s.servers, a.Unmap()); i >= 0 {
+			return s.servers[i], nil
+		}
+	}
+	return netip.Addr{}, errors.New("compare_dns must be one of: " + s.listed())
 }
 
 func add[In any](m *mcp.Server, name, description string, f func(context.Context, In) (output, error)) {
@@ -215,7 +254,7 @@ func plainHost(host string) bool {
 }
 
 // run is the one way to the network: nothing is looked up or connected to for a target that is not allowed.
-func (s *server) run(ctx context.Context, t why.Target, until string, seconds *int) (output, error) {
+func (s *server) run(ctx context.Context, t why.Target, until string, seconds *int, compareDNS string) (output, error) {
 	each := 5
 	if seconds != nil {
 		each = *seconds
@@ -224,6 +263,10 @@ func (s *server) run(ctx context.Context, t why.Target, until string, seconds *i
 		return output{}, errors.New("timeout_seconds must be from 1 to 30")
 	}
 	if err := s.allow.Host(t.Host); err != nil {
+		return output{}, err
+	}
+	compareAt, err := s.compareAt(compareDNS)
+	if err != nil {
 		return output{}, err
 	}
 	// Waiting for a turn has its own limit, so that it does not shorten the check.
@@ -241,6 +284,7 @@ func (s *server) run(ctx context.Context, t why.Target, until string, seconds *i
 	defer cancel()
 	env := s.env
 	env.Until = until
+	env.Compare = compareAt
 	result := why.Run(ctx, t, time.Duration(each)*time.Second, env)
 	// A check cut short looks like a fault at the far end, so say what happened instead.
 	if ctx.Err() != nil {
