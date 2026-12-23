@@ -157,3 +157,9 @@ func TestCompareColumns(t *testing.T) {
 		}
 	}
 }
+
+func TestHostsNameWithDot(t *testing.T) {
+	if !parseHosts("192.0.2.5 NAS.\n")["nas"] {
+		t.Error("a name written with a final dot is not found")
+	}
+}

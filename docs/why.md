@@ -37,7 +37,7 @@ Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-
   ports, dates and loopback addresses stay. Read the output before you post it. `why mcp` has no such option.
 - It only looks. It follows no redirect, reads no body, does not ping and needs no capabilities.
 - It uses no proxy, and says so if one is set.
-- `--compare-dns 1.1.1.1` (an IP address, asked on port 53) also asks that server, **which is sent the name**. It is `ok` if
+- `--compare-dns 1.1.1.1` (an IP address, asked on port 53) also asks that server, **which is sent the name, also with your search domains added**. It is `ok` if
   the two answers share an address or both have none, else `warn`: names behind a CDN often differ, so it is not
   a fault. Later checks still use the configured resolver. A name in `/etc/hosts` is not compared.
 - A user name, password or query in a URL is never printed, and is not sent over a connection whose certificate

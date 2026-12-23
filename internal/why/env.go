@@ -101,7 +101,7 @@ func parseHosts(file string) map[string]bool {
 		line, _, _ = strings.Cut(line, "#")
 		if f := strings.Fields(line); len(f) > 1 {
 			for _, name := range f[1:] {
-				out[strings.ToLower(name)] = true
+				out[strings.ToLower(strings.TrimSuffix(name, "."))] = true
 			}
 		}
 	}
