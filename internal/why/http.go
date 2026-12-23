@@ -48,7 +48,7 @@ func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeo
 
 	start := time.Now()
 	res, err := transport.RoundTrip(req)
-	took := time.Since(start).Milliseconds()
+	took := time.Since(start)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			c.Evidence = fmt.Sprintf("no response within %s", timeout)
@@ -59,7 +59,7 @@ func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeo
 	}
 	res.Body.Close()
 
-	c.Evidence = fmt.Sprintf("%d in %d ms", res.StatusCode, took)
+	c.Evidence = fmt.Sprintf("%d in %d ms", res.StatusCode, took.Milliseconds())
 	switch {
 	case res.StatusCode >= 500:
 		c.Status = Fail
@@ -67,6 +67,9 @@ func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeo
 		c.Status = Warn
 	default:
 		c.Status = OK
+	}
+	if c.Status != Fail {
+		c.took, c.timed = took, true
 	}
 	if to := res.Header.Get("Location"); to != "" && res.StatusCode >= 300 && res.StatusCode < 400 {
 		c.Evidence += ", redirects to " + mark(markName, clean(redact(to)))

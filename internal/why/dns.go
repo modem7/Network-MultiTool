@@ -27,7 +27,9 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 	// Each server gets the timeout, so a dead first one leaves time for the next. Go asks them in turn.
 	ctx, cancel := context.WithTimeout(ctx, timeout*time.Duration(min(max(len(env.Resolvers), 1), 3)))
 	defer cancel()
+	start := time.Now()
 	found, err := env.Lookup(ctx, host)
+	took := time.Since(start)
 
 	c := Check{Name: "dns", Status: Fail, Details: []Detail{}}
 	addrs := unique(found)
@@ -49,6 +51,7 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 			text[i] = mark(markAddr, a.String())
 		}
 		c.Status = OK
+		c.took, c.timed = took, true
 		c.Evidence = mark(markHost, clean(host)) + " -> " + strings.Join(text, ", ") + " (" + source + ")"
 	}
 	return c, addrs, none

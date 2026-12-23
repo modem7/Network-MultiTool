@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -22,6 +23,9 @@ type Detail struct {
 	Address  string `json:"address"`
 	Status   Status `json:"status"`
 	Evidence string `json:"evidence"`
+
+	took  time.Duration // how long the probe took, when timed
+	timed bool          // the probe succeeded, so took means something
 }
 
 // Check is one step, with one line of evidence.
@@ -30,6 +34,9 @@ type Check struct {
 	Status   Status   `json:"status"`
 	Evidence string   `json:"evidence"`
 	Details  []Detail `json:"details"`
+
+	took  time.Duration // how long the step took, when timed
+	timed bool
 }
 
 // Result is everything found about a target.

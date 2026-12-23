@@ -47,6 +47,9 @@ func together(name string, details []Detail) Check {
 	if failed == len(details) {
 		c.Status = Fail
 	}
+	if c.Status != Fail {
+		c.took, c.timed = slowest(details)
+	}
 	c.Evidence = strings.Join(text, ", ")
 	return c
 }
@@ -80,6 +83,7 @@ func pingGateway(ctx context.Context, r Route, timeout time.Duration, env Env) D
 	shown := mark(markAddr, a.String())
 	// One more try, so that one lost or rate-limited ping is not a change.
 	var up bool
+	start := time.Now()
 	for try := 0; try < 2 && !up && err == nil; try++ {
 		pingCtx, cancel := context.WithTimeout(ctx, timeout)
 		up, err = env.Ping(pingCtx, a)
@@ -90,6 +94,7 @@ func pingGateway(ctx context.Context, r Route, timeout time.Duration, env Env) D
 		d.Status, d.Evidence = Warn, shown+" cannot tell: ping "+pingTrouble(err)
 	case up:
 		d.Evidence = shown + " replies"
+		d.took, d.timed = time.Since(start), true
 	default:
 		d.Status, d.Evidence = Fail, shown+" no reply"
 	}
@@ -116,9 +121,12 @@ func checkResolver(ctx context.Context, timeout time.Duration, env Env) Check {
 			defer cancel()
 			s = clean(s)
 			details[i] = Detail{Address: s, Status: OK, Evidence: mark(markAddr, s) + " answers"}
+			start := time.Now()
 			if err := env.Ask(ctx, s); err != nil {
 				details[i].Status, details[i].Evidence = Fail, mark(markAddr, s)+" "+dialError(err)
+				return
 			}
+			details[i].took, details[i].timed = time.Since(start), true
 		})
 	}
 	wg.Wait()
