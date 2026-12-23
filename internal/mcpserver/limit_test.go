@@ -17,7 +17,7 @@ func slow(t *testing.T, lookup func(ctx context.Context, host string) ([]netip.A
 	allow, _ := why.ParseAllow("*")
 	env := why.Env{Lookup: lookup, Now: time.Now, Getenv: func(string) string { return "" }}
 	server, client := mcp.NewInMemoryTransports()
-	if _, err := New(allow, env, "test").Connect(context.Background(), server, nil); err != nil {
+	if _, err := New(allow, nil, env, "test").Connect(context.Background(), server, nil); err != nil {
 		t.Fatal(err)
 	}
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, nil).Connect(context.Background(), client, nil)

@@ -19,10 +19,33 @@ type Allow struct {
 
 const allowHelp = "set WHY_ALLOW to names (nas), suffixes (.home.lan), ranges (10.0.0.0/8) or * for any target"
 
+// entries splits a list setting at commas and spaces.
+func entries(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' })
+}
+
+// ParseServers reads WHY_COMPARE_DNS, the DNS servers an agent may have a name compared at.
+func ParseServers(s string) ([]netip.Addr, error) {
+	var servers []netip.Addr
+	for _, e := range entries(s) {
+		a, err := netip.ParseAddr(e)
+		switch {
+		case err == nil && Refused(a):
+			return nil, fmt.Errorf("%q is a link-local, metadata or other address that is never used here", clean(e))
+		case err != nil || a.Zone() != "":
+			return nil, fmt.Errorf("%q is not an IP address", clean(e))
+		}
+		if a = a.Unmap(); !slices.Contains(servers, a) {
+			servers = append(servers, a)
+		}
+	}
+	return servers, nil
+}
+
 // ParseAllow reads WHY_ALLOW: entries separated by commas or spaces.
 func ParseAllow(s string) (Allow, error) {
 	var a Allow
-	for _, e := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' }) {
+	for _, e := range entries(s) {
 		if e == "*" {
 			a.all = true
 			continue

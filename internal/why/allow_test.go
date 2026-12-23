@@ -2,6 +2,7 @@ package why
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -66,6 +67,23 @@ func TestRefused(t *testing.T) {
 	for _, s := range []string{"127.0.0.1", "10.0.0.1", "::1", "fd00::1", "100.100.100.201", "64:ff9b::808:808"} {
 		if Refused(netip.MustParseAddr(s)) {
 			t.Errorf("%s was refused", s)
+		}
+	}
+}
+
+func TestParseServers(t *testing.T) {
+	got, err := ParseServers(" 192.0.2.53,2001:db8::53\t::ffff:192.0.2.53 127.0.0.1 ")
+	want := []netip.Addr{netip.MustParseAddr("192.0.2.53"), netip.MustParseAddr("2001:db8::53"), netip.MustParseAddr("127.0.0.1")}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("%v %v", got, err)
+	}
+	if got, err := ParseServers(""); err != nil || len(got) != 0 {
+		t.Errorf("empty: %v %v", got, err)
+	}
+	for _, bad := range []string{"dns.example", "192.0.2.0/24", "*", "192.0.2.53:53", "2001:db8::53%eth0",
+		"169.254.169.254", "fe80::1%eth0", "::ffff:169.254.169.254", "fd00:ec2::253", "168.63.129.16", "224.0.0.1", "0.0.0.0"} {
+		if got, err := ParseServers("192.0.2.53 " + bad); err == nil {
+			t.Errorf("%s: accepted as %v", bad, got)
 		}
 	}
 }

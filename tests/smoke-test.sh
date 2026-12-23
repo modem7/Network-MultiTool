@@ -470,6 +470,23 @@ check_mcp() {
     fail mcp-nothing-allowed "got: $_out"
   fi
 
+  run --rm -e WHY_COMPARE_DNS=dns.example "$IMAGE" why mcp </dev/null >/dev/null 2>&1
+  _status=$?
+  if [ "$_status" -eq 2 ]; then
+    pass mcp-compare-bad
+  else
+    fail mcp-compare-bad "exit $_status"
+  fi
+
+  _out=$(ask -e WHY_ALLOW=localhost -e WHY_COMPARE_DNS=192.0.2.1)
+  # shellcheck disable=SC2016
+  if replies "$_out" 'map(select(.id == 2))[0].result.tools
+      | map(select(.description | contains("192.0.2.1")) | .name) | sort == ["why", "why_dns"]'; then
+    pass mcp-compare-listed
+  else
+    fail mcp-compare-listed "got: $_out"
+  fi
+
   _out=$(ask -e WHY_ALLOW=localhost)
   if replies "$_out" 'map(select(.id == 3))[0].result.structuredContent.checks
       | map(select(.name == "tcp"))[0].status | . == "ok" or . == "warn"'; then
