@@ -41,6 +41,13 @@ The tools are `why`, `why_dns`, `why_route`, `why_tcp`, `why_tls` and `why_http`
 file paths or flags, and no user name, password or query. A URL may carry a path, which is sent. Text in fields starting `untrusted_` came from the
 far end.
 
+After 2.8.0, when an allowed target's port opens but the TLS handshake gets no answer, or HTTP gets none and no `tls`
+check passed (in practice, plain `http://`), `why`, `why_tls` and `why_http` also ping it, to
+[measure the MTU](why.md#mtu).
+
+These limits hold only when this server is the agent's one way in, started by a command you wrote into
+its configuration. An agent that can run `docker` or `kubectl` itself can get round them.
+
 ## Comparing with a second DNS server
 
 After 2.8.0, `why` and `why_dns` can set the resolver's answer beside that of a second DNS server, as
@@ -54,10 +61,3 @@ as untrusted text, and the addresses in it are not connected to.
 
 `why mcp` does not start if the list holds anything but IP addresses, or an address that is never tested (above).
 That includes `168.63.129.16`, which is also Azure's DNS server.
-
-After 2.8.0, when an allowed target's port opens but the TLS handshake gets no answer, or HTTP gets none and no `tls`
-check passed (in practice, plain `http://`), `why`, `why_tls` and `why_http` also ping it, to
-[measure the MTU](why.md#mtu).
-
-These limits hold only when this server is the agent's one way in, started by a command you wrote into
-its configuration. An agent that can run `docker` or `kubectl` itself can get round them.

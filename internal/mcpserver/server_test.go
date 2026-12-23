@@ -296,7 +296,7 @@ func TestRejectsSTARTTLSTargets(t *testing.T) {
 // connectCompare is a server with an operator list of DNS servers; asked records what each was asked.
 func connectCompare(t *testing.T, list string, asked *[]string) *mcp.ClientSession {
 	t.Helper()
-	allow, err := why.ParseAllow("nas")
+	allow, err := why.ParseAllow("nas differs")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,6 +309,9 @@ func connectCompare(t *testing.T, list string, asked *[]string) *mcp.ClientSessi
 		Lookup: func(context.Context, string) ([]netip.Addr, error) { return addr, nil },
 		LookupAt: func(_ context.Context, server netip.Addr, host string) ([]netip.Addr, error) {
 			*asked = append(*asked, server.String()+" "+host)
+			if host == "differs" {
+				return []netip.Addr{netip.MustParseAddr("198.51.100.99")}, nil
+			}
 			return addr, nil
 		},
 		Route:  func(context.Context, netip.Addr) (why.Route, error) { return why.Route{Dev: "lo"}, nil },
@@ -380,9 +383,46 @@ func TestCompareDescriptionNamesTheServers(t *testing.T) {
 		}
 		for _, tool := range res.Tools {
 			named := strings.Contains(tool.Description, "192.0.2.53, 2001:db8::53")
-			if named != (want && (tool.Name == "why" || tool.Name == "why_dns")) {
+			offered := strings.Contains(tool.Description, "DNS servers:")
+			if takes := want && (tool.Name == "why" || tool.Name == "why_dns"); named != takes || offered != takes {
 				t.Errorf("%q %s: %s", list, tool.Name, tool.Description)
 			}
 		}
+	}
+}
+
+func TestCompareOnlyOnWhyAndWhyDNS(t *testing.T) {
+	var asked []string
+	cs := connectCompare(t, "192.0.2.53", &asked)
+	for tool, args := range everyTool {
+		if tool == "why" || tool == "why_dns" {
+			continue
+		}
+		withCompare := map[string]any{"compare_dns": "192.0.2.53", "timeout_seconds": 1}
+		for k, v := range args {
+			withCompare[k] = v
+		}
+		if text, failed := call(t, cs, tool, withCompare); !failed || len(asked) != 0 {
+			t.Errorf("%s: %v %s %v", tool, failed, text, asked)
+		}
+	}
+}
+
+func TestCompareAnswerIsNotConnectedTo(t *testing.T) {
+	var asked []string
+	cs := connectCompare(t, "192.0.2.53", &asked)
+	out := decode(t, cs, "why", map[string]any{"target": "differs:80", "compare_dns": "192.0.2.53", "timeout_seconds": 1})
+	seen := false
+	for _, c := range out.Checks {
+		if c.Name == "compare" {
+			seen = c.Status == why.Warn && strings.Contains(c.Evidence, "198.51.100.99")
+			continue
+		}
+		if raw, _ := json.Marshal(c); strings.Contains(string(raw), "198.51.100.99") {
+			t.Errorf("%s used the second server's address: %s", c.Name, raw)
+		}
+	}
+	if !seen {
+		t.Errorf("%+v", out.Checks)
 	}
 }
