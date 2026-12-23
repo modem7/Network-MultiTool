@@ -88,15 +88,23 @@ ok    http   200 in 2629 ms (certificate not verified)
 Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-04-12.
 ```
 
-[How to use `why`](https://github.com/modem7/Network-MultiTool/blob/master/docs/why.md), and `why watch` (in releases
-after 2.4.0) to log changes over time. From 2.3.0, `why mcp` offers the same checks to AI agents, which can
+From 2.5.0, `why tui` puts several targets on one screen, so you can see how far a fault reaches:
+
+```bash
+docker run --rm -it modem7/network-multitool:full why tui https://github.com https://expired.badssl.com localhost:1
+```
+
+![why tui testing five targets: an expired certificate, a closed port and an unknown name](https://raw.githubusercontent.com/modem7/Network-MultiTool/master/docs/images/why-tui.svg)
+
+[How to use `why`](https://github.com/modem7/Network-MultiTool/blob/master/docs/why.md), and `why watch` (from 2.5.0)
+to log changes over time. From 2.3.0, `why mcp` offers the same checks to AI agents, which can
 test nothing until you list it: see [agent access](https://github.com/modem7/Network-MultiTool/blob/master/docs/agents.md).
 
 ## Documentation
 
 | Page | What is in it |
 |---|---|
-| [why](https://github.com/modem7/Network-MultiTool/blob/master/docs/why.md) | The `why` command: targets, checks and limits |
+| [why](https://github.com/modem7/Network-MultiTool/blob/master/docs/why.md) | The `why` command and `why tui`: targets, checks and limits |
 | [agents](https://github.com/modem7/Network-MultiTool/blob/master/docs/agents.md) | `why mcp` for AI agents, and what it refuses |
 | [server](https://github.com/modem7/Network-MultiTool/blob/master/docs/server.md) | `HTTP_PORT`, `HTTPS_PORT`, your own page, permissions, upgrading from 2022 |
 | [releases](https://github.com/modem7/Network-MultiTool/blob/master/docs/releases.md) | Checking a release's signature |
