@@ -16,7 +16,8 @@ type searchList struct {
 }
 
 // parseSearch reads the list from the text of resolv.conf as dnsReadConfig in Go's net package does,
-// which does not export it. Without the file there is no list.
+// which does not export it. Without the file there is no list. That differs from Go on purpose: Go then
+// falls back to the hostname's domain.
 func parseSearch(conf, hostname string) searchList {
 	if conf == "" {
 		return searchList{}

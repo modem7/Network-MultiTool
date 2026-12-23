@@ -28,8 +28,8 @@ func (e *silentType) Unwrap() error { return e.cause }
 
 // lookupIP is r.LookupNetIP for both record types, except in two cases. It says there is nothing only
 // when the IPv4 and IPv6 questions were each answered so: when one of the two fails and the other is
-// empty, the combined lookup reports only the empty one. And when only one of them stays silent, it
-// returns the addresses of the other with a *silentType: the combined lookup drops them at the deadline.
+// empty, the combined lookup reports only the empty one. And when the combined lookup times out, which
+// drops what it had, it returns the addresses that came, with a *silentType if the other question timed out.
 // So each is also asked on its own, at the same time, as no time is left for that after a timeout.
 //
 // A .onion name is asked with a final dot: Go then sends nothing for it, while without one it adds each
@@ -61,17 +61,17 @@ func lookupIP(ctx context.Context, r ipLookup, host string, s searchList) ([]net
 		return found, err
 	}
 	v4, v6 := <-ask4, <-ask6
-	if timedOut(err) {
-		switch {
-		case len(v4.addrs) > 0 && timedOut(v6.err):
-			return v4.addrs, &silentType{"IPv6 (AAAA)", v6.err}
-		case len(v6.addrs) > 0 && timedOut(v4.err):
-			return v6.addrs, &silentType{"IPv4 (A)", v4.err}
-		}
-		return found, err
-	}
 	if both := append(v4.addrs, v6.addrs...); len(both) > 0 {
+		switch {
+		case timedOut(err) && timedOut(v6.err):
+			return both, &silentType{"IPv6 (AAAA)", v6.err}
+		case timedOut(err) && timedOut(v4.err):
+			return both, &silentType{"IPv4 (A)", v4.err}
+		}
 		return both, nil
+	}
+	if timedOut(err) {
+		return found, err
 	}
 	for _, e := range []error{v4.err, v6.err} {
 		if e != nil && !notFound(e) {

@@ -201,7 +201,7 @@ func (f lookupFunc) LookupNetIP(ctx context.Context, network, _ string) ([]netip
 	return f(ctx, network)
 }
 
-// Only a timeout with one type answered and the other timed out is a silent type.
+// Addresses that came are kept when the combined lookup times out. Only a type that timed out is silent.
 func TestLookupNotSilentType(t *testing.T) {
 	type answer struct {
 		addrs []netip.Addr
@@ -217,9 +217,11 @@ func TestLookupNotSilentType(t *testing.T) {
 		ip, ip4, ip6 answer
 		want         answer
 	}{
-		{"both answered", late, v4, v6, late},
-		{"the other failed", late, v4, broken, late},
-		{"the other has none", late, v4, gone, late},
+		{"both answered", late, v4, v6, answer{addrs: append(slices.Clone(v4.addrs), v6.addrs...)}},
+		{"the other failed", late, v4, broken, v4},
+		{"the other has none", late, v4, gone, v4},
+		{"the other is empty", late, v4, answer{}, v4},
+		{"IPv4 is empty", late, answer{}, v6, v6},
 		{"no addresses", late, gone, late, late},
 		{"not a timeout", broken, v4, late, broken},
 		{"none, then silence", gone, gone, late, late},
