@@ -118,48 +118,98 @@ func TestSilentSearchName(t *testing.T) {
 }
 
 // Go can give "not found" in place of the timeout when the time runs out. What the names gave on their own
-// decides then. synctest fails at once if the lookup hangs.
+// decides then, but a "not found" before the limit stands. synctest fails at once if the lookup hangs.
 func TestNotFoundAtTheLimit(t *testing.T) {
-	full := "www.example.test"
-	for title, first := range map[string]slowAnswer{
-		"just before": {after: time.Second - 1, dnsAnswer: notThere},
-		"just after":  {limit: true, dnsAnswer: notThere},
+	const (
+		from     = " (resolver 192.0.2.53)"
+		timeout  = "the lookup timed out" + from
+		gone     = "no such name" + from
+		full     = "www.example.test"
+		servfail = ": lookup nas.a.test. on 192.0.2.53:53: server misbehaving" + from
+	)
+	for _, c := range []struct {
+		title, host   string
+		answers       map[string]slowAnswer
+		before, after string // the evidence when it comes just before the limit, and at it
+	}{
+		{"short, all silent", "nas", map[string]slowAnswer{"nas.": silentName, "nas.a.test.": silentName, "nas.b.test.": silentName},
+			"the lookup timed out for nas.a.test" + from, timeout},
+		{"short, only the bare name silent", "nas", map[string]slowAnswer{"nas.": silentName}, gone, timeout},
+		{"short, a search name silent", "nas", map[string]slowAnswer{"nas.b.test.": silentName},
+			"the lookup timed out for nas.b.test" + from, "the lookup timed out for nas.b.test" + from},
+		{"short, a search name fails", "nas", map[string]slowAnswer{"nas.a.test.": {dnsAnswer: misbehaving}},
+			"the lookup failed for nas.a.test" + servfail, "the lookup failed for nas.a.test" + servfail},
+		{"short, nothing to blame", "nas", nil, gone, gone},
+		{"full, all silent", full, map[string]slowAnswer{full + ".": silentName, full + ".a.test.": silentName,
+			full + ".b.test.": silentName}, gone + "; the lookup failed for " + full + ".a.test", timeout},
+		{"full, the bare name fails", full, map[string]slowAnswer{full + ".": {dnsAnswer: misbehaving}}, gone, gone},
+		{"full, nothing to blame", full, nil, gone, gone},
 	} {
-		for _, c := range []struct {
-			title, host string
-			answers     map[string]slowAnswer
-			evidence    string
-		}{
-			{"short, all silent", "nas", map[string]slowAnswer{"nas.": silentName, "nas.a.test.": silentName, "nas.b.test.": silentName},
-				"the lookup timed out ("},
-			{"short, only the bare name silent", "nas", map[string]slowAnswer{"nas.": silentName}, "the lookup timed out ("},
-			{"short, a search name silent", "nas", map[string]slowAnswer{"nas.b.test.": silentName}, "the lookup timed out for nas.b.test ("},
-			{"short, a search name fails", "nas", map[string]slowAnswer{"nas.a.test.": {dnsAnswer: misbehaving}},
-				"the lookup failed for nas.a.test: "},
-			{"short, nothing to blame", "nas", nil, "no such name (resolver 192.0.2.53)"},
-			{"full, all silent", full, map[string]slowAnswer{full + ".": silentName, full + ".a.test.": silentName,
-				full + ".b.test.": silentName}, "the lookup timed out ("},
-			{"full, the bare name fails", full, map[string]slowAnswer{full + ".": {dnsAnswer: misbehaving}},
-				"no such name (resolver 192.0.2.53)"},
-			{"full, nothing to blame", full, nil, "no such name (resolver 192.0.2.53)"},
-		} {
-			t.Run(c.title+", "+title, func(t *testing.T) {
+		for _, first := range []slowAnswer{{after: time.Second - 1, dnsAnswer: notThere}, {limit: true, dnsAnswer: notThere}} {
+			title, evidence := c.title+", just before", c.before
+			if first.limit {
+				title, evidence = c.title+", at the limit", c.after
+			}
+			t.Run(title, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					r := &slowNames{answers: map[string]slowAnswer{c.host: first}}
 					for name, a := range c.answers {
 						r.answers[name] = a
 					}
-					env := fakeEnv()
-					env.Lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
-						return lookupIP(ctx, r, host, twoDomains)
-					}
-					got := find(check(t, c.host, env), "dns")
-					if !strings.HasPrefix(got.Evidence, c.evidence) || strings.Contains(got.Evidence, ";") {
-						t.Errorf("got %q, want %q", got.Evidence, c.evidence)
+					if got := find(check(t, c.host, slowEnv(r)), "dns"); got.Evidence != evidence {
+						t.Errorf("got %q, want %q", got.Evidence, evidence)
 					}
 				})
 			})
 		}
+	}
+}
+
+// slowEnv asks r, both as the resolver and as the second server.
+func slowEnv(r *slowNames) Env {
+	env := fakeEnv()
+	env.Compare = netip.MustParseAddr(other)
+	env.Lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
+		return lookupIP(ctx, r, host, twoDomains)
+	}
+	env.LookupAt = func(ctx context.Context, _ netip.Addr, host string) ([]netip.Addr, error) {
+		return lookupIP(ctx, r, host, twoDomains)
+	}
+	return env
+}
+
+// The bare name takes more than half the time to be not found. Asked again at half time it is too late, but
+// it was answered.
+func TestSlowNotFound(t *testing.T) {
+	const full = "www.example.test"
+	slow := slowAnswer{after: 550 * time.Millisecond, dnsAnswer: notThere}
+	fails := slowAnswer{dnsAnswer: misbehaving}
+	for _, c := range []struct {
+		title, host string
+		answers     map[string]slowAnswer
+		evidence    string
+		compare     Status
+		says        string
+	}{
+		{"short", "nas", map[string]slowAnswer{"nas": slow, "nas.": slow},
+			"no such name (resolver 192.0.2.53)", OK, other + " agrees: no such name"},
+		{"full", full, map[string]slowAnswer{full: slow, full + ".": slow},
+			"no such name (resolver 192.0.2.53)", OK, other + " agrees: no such name"},
+		{"short, a search name fails", "nas", map[string]slowAnswer{"nas": slow, "nas.": slow, "nas.a.test.": fails},
+			"the lookup failed for nas.a.test: lookup nas.a.test. on 192.0.2.53:53: server misbehaving (resolver 192.0.2.53)",
+			Warn, other + " could not be asked: server misbehaving"},
+		{"full, a search name fails", full, map[string]slowAnswer{full: slow, full + ".": slow, full + ".a.test.": fails},
+			"no such name (resolver 192.0.2.53); the lookup failed for " + full + ".a.test", OK, other + " agrees: no such name"},
+	} {
+		t.Run(c.title, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				result := check(t, c.host, slowEnv(&slowNames{answers: c.answers}))
+				if got := find(result, "dns"); got.Evidence != c.evidence {
+					t.Errorf("got %q, want %q", got.Evidence, c.evidence)
+				}
+				want(t, find(result, "compare"), c.compare, c.says)
+			})
+		})
 	}
 }
 

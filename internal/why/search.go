@@ -160,7 +160,7 @@ func lookupSuffixed(host string, s searchList, names []string, replies []waiting
 	return nil, failed
 }
 
-// silentSuffix is for when there was no answer by half the time. It gives the first of names to blame, or nil when that is not
+// silentSuffix is for when the time ran out. It gives the first of names to blame, or nil when that is not
 // known: for a short host one that timed out, unless all did, host itself included; else one that failed in
 // any way, if bare says that host itself is not there.
 func silentSuffix(host string, s searchList, names []string, bare waiting, replies []waiting) *suffixFailed {

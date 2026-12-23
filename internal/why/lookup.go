@@ -103,9 +103,10 @@ func lookupIP(ctx context.Context, r ipLookup, host string, s searchList) ([]net
 		}
 		return all, errLate
 	}
-	// At the limit Go may give "not found" for host in place of the timeout, for any of the three, and just
-	// before or after the limit itself. So once the names were asked for on their own, their replies decide.
-	if bare != nil {
+	// Past the limit Go may give "not found" for host in place of the timeout, for any of the three, so the
+	// replies for the names on their own decide. Before it, "not found" from all three means that host was
+	// answered, and it stands even if host, asked again on its own at half time, was not.
+	if bare != nil && (ctx.Err() != nil || timedOut(err) || timedOut(v4.err) || timedOut(v6.err)) {
 		if failed := silentSuffix(host, s, names, bare, suffixed); failed != nil {
 			return nil, failed
 		}
