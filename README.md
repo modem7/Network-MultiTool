@@ -88,6 +88,13 @@ ok    http   200 in 2629 ms (certificate not verified)
 Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-04-12.
 ```
 
+From 2.5.0, on a Linux host, `why link` reports an interface and then watches it for drops, speed changes and errors. It
+cannot see a Windows or macOS adapter: in Docker Desktop, host networking is the Linux virtual machine's.
+
+```bash
+docker run --rm -it --network host modem7/network-multitool:full why link
+```
+
 From 2.5.0, `why tui` puts several targets on one screen, so you can see how far a fault reaches:
 
 ```bash
@@ -97,7 +104,7 @@ docker run --rm -it modem7/network-multitool:full why tui https://github.com htt
 ![why tui testing five targets: an expired certificate, a closed port and an unknown name](https://raw.githubusercontent.com/modem7/Network-MultiTool/master/docs/images/why-tui.svg)
 
 [How to use `why`](https://github.com/modem7/Network-MultiTool/blob/master/docs/why.md), and `why watch` (from 2.5.0)
-to log changes over time. From 2.3.0, `why mcp` offers the same checks to AI agents, which can
+to log changes over time. From 2.3.0, `why mcp` offers the connection checks to AI agents, which can
 test nothing until you list it: see [agent access](https://github.com/modem7/Network-MultiTool/blob/master/docs/agents.md).
 
 ## Documentation

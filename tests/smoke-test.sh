@@ -375,6 +375,13 @@ check_no_why() {
   fi
 }
 
+check_why_link() {
+  case $(run --rm --user 1000 --cap-drop ALL "$IMAGE" why link --for 0 --json 2>&1) in
+    *'"interface":"eth0"'*) pass why-link ;;
+    *) fail why-link "did not report eth0 without root or capabilities" ;;
+  esac
+}
+
 # tools CHECK_NAME TOOL...
 tools() {
   _check=$1
@@ -409,6 +416,7 @@ if [ "$VARIANT" = full ]; then
   tools tools-full arp-scan avahi-browse chronyc conntrack dhcping fping http iftop ipset iptables ldapsearch \
     ldns-dane lsof mdns-scan mosquitto_pub mosquitto_sub ndisc6 nethogs nft ngrep nping rdisc6 step strace websocat wg
   check_why
+  check_why_link
   check_watch
   check_tui
   check_mcp

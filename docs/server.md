@@ -29,6 +29,7 @@ docker run -d --network host -e HTTP_PORT=1180 -e HTTPS_PORT=11443 modem7/networ
 | Changing interfaces or routes, `nft`, `iptables`, `conntrack`, `ipset`, `wg` | `--cap-add NET_ADMIN` |
 | `nethogs`, capturing with `tshark` | `NET_ADMIN` and `NET_RAW` |
 | `strace` on another process | `SYS_PTRACE` |
+| `why link` on the host's interfaces (Linux only) | `--network host`; no capability |
 | The host's interfaces, firewall, DHCP or mDNS | `--network host`, with the capabilities above |
 
 Without `NET_RAW`, `mtr` and `fping` do not start at all.

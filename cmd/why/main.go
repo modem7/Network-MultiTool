@@ -10,6 +10,8 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -20,6 +22,7 @@ import (
 var version = "dev" // set by the build
 
 const usage = `usage: why [--json] [--redact] [--timeout DURATION] TARGET
+       why link [INTERFACE]    watch a Linux host's interface for drops; why link --help
        why watch [--interval DURATION] [--for DURATION] [options] TARGET
                   repeat the checks, with the gateway and DNS resolver, and print what changes
        why mcp    serve these checks to an AI agent on stdin and stdout; WHY_ALLOW lists what it may test
@@ -42,6 +45,11 @@ func main() {
 func run(args []string, stdout, stderr io.Writer, env why.Env) int {
 	if len(args) > 0 && args[0] == "mcp" {
 		return serve(args[1:], stderr, env)
+	}
+	if len(args) > 0 && args[0] == "link" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return link(ctx, args[1:], stdout, stderr, why.SystemLinkEnv())
 	}
 	if len(args) > 0 && args[0] == "watch" {
 		return watch(args[1:], stdout, stderr, env)
