@@ -127,8 +127,8 @@ func TestRedactRedirect(t *testing.T) {
 }
 
 func TestRedactCertificate(t *testing.T) {
-	names := certNames(&x509.Certificate{DNSNames: []string{"*.internal.acme.lan", "a); the issuer Payroll"}})
-	cn := certNames(&x509.Certificate{Subject: pkix.Name{CommonName: "Bob no route: Smith"}})
+	names := certNames(&x509.Certificate{DNSNames: []string{"*.internal.acme.lan", "a); the issuer Payroll"}}, Env{})
+	cn := certNames(&x509.Certificate{Subject: pkix.Name{CommonName: "Bob no route: Smith"}}, Env{})
 	tls := "certificate is not for " + mark(markHost, "wiki.acme.lan") + " (it names " + names + "); " +
 		"the issuer is not trusted: " + mark(markName, "CN=Acme Root handshake failed: x") + " (self-signed, private CA or missing intermediate)"
 	got := encoded(t, "wiki.acme.lan:443", Result{Checks: []Check{

@@ -51,7 +51,8 @@ type Result struct {
 	Notes   []string `json:"notes"`
 	Checks  []Check  `json:"checks"`
 
-	marked []Check // Checks with their marks, for Redact
+	marked  []Check // Checks with their marks, for Redact
+	proxied bool    // tested through a proxy
 }
 
 // ExitCode is 1 when a check failed.

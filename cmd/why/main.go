@@ -97,8 +97,9 @@ func run(args []string, stdout, stderr io.Writer, env why.Env) int {
 		return 2
 	}
 
-	if *redact {
-		// net/http logs some of what a server sends, which could not be redacted.
+	if *redact || env.Proxy != nil {
+		// net/http logs some of what a server sends, which could not be redacted, and in which a proxy
+		// could repeat its password.
 		log.SetOutput(io.Discard)
 	}
 
