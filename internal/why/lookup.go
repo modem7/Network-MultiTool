@@ -27,8 +27,8 @@ func (e *silentType) Error() string {
 
 func (e *silentType) Unwrap() error { return e.cause }
 
-// errLate comes with addresses that are complete, though the combined lookup timed out: only the time it
-// took says nothing.
+// errLate comes with the addresses that came though the combined lookup timed out, when neither question
+// did: the other may have been answered too, or have failed. The time the lookup took says nothing.
 var errLate = errors.New("the combined lookup timed out")
 
 // lookupReply is what one lookup gave.

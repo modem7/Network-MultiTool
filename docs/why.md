@@ -45,7 +45,8 @@ or, from 2.7.0, [`smtp`, `imap` or `ldap`](#starttls)), `host:port` or a bare ho
   `the lookup failed for www.exmaple.com.example.lan`. Short means fewer dots than `ndots` in `/etc/resolv.conf`
   (default 1). If there is no answer after half of `why`'s time limit, each of these names is also asked for on its
   own, so one that gets no answer up to the limit is named too: `the lookup timed out for nas.example.lan`. When a
-  full name itself gets no answer either, `dns` says only `the lookup timed out`.
+  full name itself gets no answer either, or none of the names of a short one does, `dns` says only
+  `the lookup timed out`.
 - From 2.8.0, `dns` credits `/etc/hosts` as `compare` does (without case; a final dot matters only for a
   one-label name).
 - When the port opens but TLS or HTTP then gets no answer, the verdict suggests an MTU problem where that fits.

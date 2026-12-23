@@ -155,19 +155,28 @@ func lookupSuffixed(host string, s searchList, names []string, replies []<-chan 
 }
 
 // silentSuffix is for when the time ran out. It gives the first of names to blame, or nil when that is not
-// known: for a short host one that timed out, else one that failed in any way, if bare says that host itself
-// is not there.
+// known: for a short host one that timed out, unless all did, host itself included; else one that failed in
+// any way, if bare says that host itself is not there.
 func silentSuffix(host string, s searchList, names []string, bare <-chan lookupReply, replies []<-chan lookupReply) *suffixFailed {
 	own := <-bare
 	if !s.short(host) && (len(own.addrs) > 0 || own.err != nil && !notFound(own.err)) {
 		return nil
 	}
+	var failed *suffixFailed
+	allSilent := len(own.addrs) == 0 && timedOut(own.err)
 	for i, name := range names {
 		got := <-replies[i]
-		if len(got.addrs) > 0 || got.err == nil || notFound(got.err) || s.short(host) && !timedOut(got.err) {
+		silent := len(got.addrs) == 0 && timedOut(got.err)
+		allSilent = allSilent && silent
+		if len(got.addrs) > 0 || got.err == nil || notFound(got.err) || s.short(host) && !silent {
 			continue
 		}
-		return newSuffixFailed(host, s, name, got.err, own.err)
+		if failed == nil {
+			failed = newSuffixFailed(host, s, name, got.err, own.err)
+		}
 	}
-	return nil
+	if allSilent {
+		return nil // the server, and not one name
+	}
+	return failed
 }
