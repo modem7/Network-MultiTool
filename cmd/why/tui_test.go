@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modem7/Network-MultiTool/internal/why"
 )
@@ -75,5 +79,32 @@ func TestReadTargets(t *testing.T) {
 	write("a\n\nhttps://u:s3cret@x/ y\n")
 	if _, err := readTargets(file); err == nil || !strings.Contains(err.Error(), "line 3") || strings.Contains(err.Error(), "s3cret") {
 		t.Errorf("error: %v", err)
+	}
+}
+
+// The board can test many targets at once, and says that it does not ping.
+func TestTUIDoesNotMeasureMTU(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	env := why.Env{
+		Route:   func(context.Context, netip.Addr) (why.Route, error) { return why.Route{Dev: "lo"}, nil },
+		Now:     time.Now,
+		Getenv:  func(string) string { return "" },
+		LinkMTU: func(string) (int, error) { return 1500, nil },
+		Probe: func(context.Context, netip.Addr, int) (bool, error) {
+			t.Error("pinged")
+			return true, nil
+		},
+	}
+	target, err := why.ParseTarget("tls://" + l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := boardCheck(100*time.Millisecond, env)(context.Background(), target)
+	if last := r.Checks[len(r.Checks)-1]; last.Name != "tls" || !strings.Contains(last.Evidence, "no answer in time") {
+		t.Errorf("got %+v", r.Checks)
 	}
 }

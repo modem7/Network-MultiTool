@@ -81,7 +81,7 @@ func runTUI(args []string, in, out *os.File, stderr io.Writer, env why.Env) int 
 	// net/http logs some of what a server sends, which would break the screen.
 	log.SetOutput(io.Discard)
 	board := tui.New(tui.Options{
-		Check:   func(ctx context.Context, t why.Target) why.Result { return why.Run(ctx, t, *timeout, env) },
+		Check:   boardCheck(*timeout, env),
 		Targets: targets,
 		Now:     time.Now,
 		Redact:  *redact,
@@ -94,6 +94,12 @@ func runTUI(args []string, in, out *os.File, stderr io.Writer, env why.Env) int 
 	}
 	board.Report(out)
 	return board.ExitCode()
+}
+
+// boardCheck is what the board does for one target. It does not measure the MTU, so it does not ping.
+func boardCheck(timeout time.Duration, env why.Env) func(context.Context, why.Target) why.Result {
+	env.Probe = nil
+	return func(ctx context.Context, t why.Target) why.Result { return why.Run(ctx, t, timeout, env) }
 }
 
 // readTargets reads one target a line. Its errors never repeat a line, which may hold a password.

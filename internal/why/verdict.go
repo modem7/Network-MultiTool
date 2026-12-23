@@ -1,9 +1,13 @@
 package why
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // verdict names the first failure and what usually causes it, apart from what was seen.
 func verdict(r Result, t Target) string {
+	_, suspect := mtuSuspect(r)
 	for _, c := range r.Checks {
 		if c.Status != Fail {
 			continue
@@ -41,14 +45,12 @@ func verdict(r Result, t Target) string {
 			return "The port opens but STARTTLS did not work: " + c.Evidence + ". Likely: the server does not have it switched on, or something on the way is removing or blocking it."
 		case "tls":
 			switch {
+			case suspect:
+				return silentTLS(r)
 			case strings.Contains(c.Evidence, "client certificate") && strings.Contains(c.Evidence, "handshake failed"):
 				return "The server refused the connection without a client certificate: " + c.Evidence + "."
 			case strings.Contains(c.Evidence, "protocol version") || strings.Contains(c.Evidence, "remote error"):
 				return "The TLS handshake failed: " + c.Evidence + ". Likely: the server offers only an old TLS version or ciphers, or refuses this name."
-			}
-			// The port opened, so small packets get through; the certificates are the first large ones.
-			if strings.Contains(c.Evidence, "no answer in time") {
-				return "The port opens but the TLS handshake gets no answer. Likely: large packets are lost on the way (an MTU problem, common with a VPN or tunnel), or the port does not speak TLS. tracepath can show the path MTU."
 			}
 			if strings.Contains(c.Evidence, "handshake failed") {
 				return "The TLS handshake failed: " + c.Evidence + ". Likely: the port does not speak TLS, or something on the way is cutting the connection."
@@ -56,11 +58,10 @@ func verdict(r Result, t Target) string {
 			return "The certificate or TLS set-up is at fault: " + c.Evidence + "."
 		}
 		if strings.HasPrefix(c.Evidence, "no response within") {
-			silent := "The port opens but no response came in time. Likely: the application is slow or stuck"
-			if passed(r, "tls") {
-				return silent + "."
+			if suspect {
+				return silentHTTP(r)
 			}
-			return silent + ", or large replies are lost on the way (an MTU problem; tracepath can show the path MTU)."
+			return "The port opens but no response came in time. Likely: the application is slow or stuck."
 		}
 		if strings.HasPrefix(c.Evidence, "5") {
 			return "The server answered with an error. Likely: the application behind it is failing."
@@ -85,6 +86,43 @@ func verdict(r Result, t Target) string {
 		return strings.TrimSpace("No port was given, so nothing was connected to. " + found)
 	}
 	return found
+}
+
+// silentTLS is the verdict when a handshake gets no answer, with what the mtu check found, if anything.
+func silentTLS(r Result) string {
+	const silent = "The port opens but the TLS handshake gets no answer"
+	switch c := mtuCheck(r); c.Status {
+	case Warn:
+		return silent + smallerPath(c)
+	case OK:
+		return silent + ". Full-size packets reach the target, so large packets may be lost on the way back (an MTU problem, common with a VPN or tunnel), or the port does not speak TLS. tracepath can show the path MTU."
+	}
+	return silent + ". Likely: large packets are lost on the way (an MTU problem, common with a VPN or tunnel), or the port does not speak TLS. tracepath can show the path MTU."
+}
+
+// silentHTTP is the same for a request that gets no response.
+func silentHTTP(r Result) string {
+	const silent = "The port opens but no response came in time"
+	switch c := mtuCheck(r); c.Status {
+	case Warn:
+		return silent + smallerPath(c)
+	case OK:
+		return silent + ". Full-size packets reach the target. Likely: the application is slow or stuck, or large replies are lost on the way back (an MTU problem; tracepath can show the path MTU)."
+	}
+	return silent + ". Likely: the application is slow or stuck, or large replies are lost on the way (an MTU problem; tracepath can show the path MTU)."
+}
+
+func smallerPath(c Check) string {
+	return fmt.Sprintf(", and only pings up to %d of %d bytes got through. Likely: an MTU problem, common with a VPN or tunnel.", c.passed, c.link)
+}
+
+func mtuCheck(r Result) Check {
+	for _, c := range r.Checks {
+		if c.Name == "mtu" {
+			return c
+		}
+	}
+	return Check{}
 }
 
 func passed(r Result, name string) bool {

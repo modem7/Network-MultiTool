@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -23,6 +25,41 @@ var (
 )
 
 var errNoTime = errors.New("no time left to measure")
+
+// mtuSuspect says whether the first failure could be large packets that are lost, and which address it
+// was seen at. A redacted result has no such address.
+func mtuSuspect(r Result) (netip.Addr, bool) {
+	i := slices.IndexFunc(r.Checks, func(c Check) bool { return c.Status == Fail })
+	if i < 0 {
+		return netip.Addr{}, false
+	}
+	switch c := r.Checks[i]; c.Name {
+	case "tls":
+		// The port opened, so small packets get through; the certificates are the first large ones.
+		if !unanswered(c.Evidence) {
+			return netip.Addr{}, false
+		}
+		for _, d := range c.Details {
+			if d.Status == Fail && unanswered(d.Evidence) {
+				a, _ := netip.ParseAddr(d.Address)
+				return a, true
+			}
+		}
+		return netip.Addr{}, true
+	case "http":
+		// A finished TLS handshake already carried large packets.
+		if strings.HasPrefix(c.Evidence, "no response within") && !passed(r, "tls") {
+			return c.to, true
+		}
+	}
+	return netip.Addr{}, false
+}
+
+// unanswered is true for a handshake that got no answer at all, as far as is known.
+func unanswered(evidence string) bool {
+	return strings.Contains(evidence, "no answer in time") && !strings.Contains(evidence, "client certificate") &&
+		!strings.Contains(evidence, "protocol version") && !strings.Contains(evidence, "remote error")
+}
 
 // checkMTU looks for the largest packet that reaches the address without being fragmented. It says
 // nothing about the way back, and never fails. All sizes are of the IP packet.
@@ -68,7 +105,7 @@ func checkMTU(ctx context.Context, a netip.Addr, env Env) Check {
 		c.Evidence = err.Error()
 		return c
 	}
-	c.Status = Warn
+	c.Status, c.passed, c.link = Warn, largest, link
 	c.Evidence = fmt.Sprintf("the largest ping that got through to %s was %d bytes, below the interface MTU of %d", addr, largest, link)
 	return c
 }

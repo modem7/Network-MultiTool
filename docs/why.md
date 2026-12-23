@@ -29,6 +29,7 @@ or, from 2.7.0, [`smtp`, `imap` or `ldap`](#starttls)), `host:port` or a bare ho
 | `starttls` | From 2.7.0: whether the server switches the plain connection to TLS | `smtp`, `imap`, `ldap` |
 | `tls` | Chain, name and expiry (warns under 14 days) | `https`, `tls`, `host:443`, `smtp`, `imap`, `ldap` |
 | `http` | One `GET`: status, redirect, time, clock difference | `http`, `https` |
+| `mtu` | After 2.8.0: the largest packet that reaches the target ([more](#mtu)) | an open port that gives no answer to TLS or HTTP |
 
 - From 2.8.0, `dns` and `compare` say "no such name" (`dns` may say "no addresses") only when both the IPv4 and
   the IPv6 question were answered so. If one failed, they report the failure. A name with only one of the two is `ok`.
@@ -50,14 +51,16 @@ or, from 2.7.0, [`smtp`, `imap` or `ldap`](#starttls)), `host:port` or a bare ho
 - From 2.8.0, `dns` credits `/etc/hosts` as `compare` does (without case; a final dot matters only for a
   one-label name).
 - When the port opens but TLS or HTTP then gets no answer, the verdict suggests an MTU problem where that fits.
-  It does not measure the MTU: `tracepath HOST` can show it.
+  After 2.8.0, `why` then [measures the path](#mtu). Before, it only suggested `tracepath HOST`, which can also
+  show where the path gets smaller.
 - From 2.7.0, when `tcp` times out on port 25, the verdict adds that many networks block it outbound. That goes for
   any target on port 25, `host:25` included.
 - `--redact` makes a result fit to share. Addresses, the target name and the network device name become placeholders
   such as `private-ip-1` and `host-1`; certificate names, the issuer and redirect addresses become `hidden`; the URL
   path is dropped; and error text from a server or tool is cut to its kind, such as `connection refused`. Statuses,
   ports, dates and loopback addresses stay. Read the output before you post it. `why mcp` has no such option.
-- It only looks. It follows no redirect, reads no body, does not ping and needs no capabilities.
+- It only looks. It follows no redirect, reads no body and needs no capabilities. It does not ping, except, after
+  2.8.0, for [`mtu`](#mtu).
 - It uses no proxy, and says so if one is set.
 - From 2.6.0, `--compare-dns 1.1.1.1` (an IP address, asked on port 53) also asks that server, **which is sent the name, and may be sent it with your search domains added**. It is `ok` if
   the two answers share an address or both have none, else `warn`: names behind a CDN often differ, so it is not
@@ -69,6 +72,27 @@ or, from 2.7.0, [`smtp`, `imap` or `ldap`](#starttls)), `host:port` or a bare ho
 - A default Docker network has no IPv6: there, a name with both IPv4 and IPv6 addresses gets a warning, and an
   IPv6-only target fails.
 - It sees only what the container sees: not switches, access points or the far end's rules.
+
+## MTU
+
+A smaller MTU on the way, as in a VPN or tunnel, can lose large packets without a word: the port opens, and then
+TLS or HTTP gets no answer. After 2.8.0, when that is what the verdict would suggest, `why` pings the address that
+failed with packets that may not be fragmented, and adds an `mtu` check:
+
+| Status | Means |
+|---|---|
+| `warn` | Only smaller packets get through. It gives the largest ping that did, and the interface MTU |
+| `ok` | Full-size packets reach the target |
+| `skip` | It cannot tell, and says why: no reply to a small ping, ping is not permitted, or no time left |
+
+- It measures the way there. `ok` does not show that large packets get back, and the certificates of a TLS
+  handshake travel that way, so the verdict then still suggests an MTU problem on the way back.
+- It never fails, so it does not change the exit code. On `skip` the verdict is the same as without it.
+- Sizes are of the whole IP packet, headers included. A size counts as too big after two pings without a reply.
+- It takes at most 12 seconds more, whatever `--timeout` is; about 2 when the target does not answer pings.
+- Ping needs no capabilities where the container's `net.ipv4.ping_group_range` covers the user, as Docker usually sets it.
+  Where it does not and `NET_RAW` is dropped, `mtu` is `skip`.
+- `why mcp` measures too. `why watch` and `why tui` do not.
 
 ## STARTTLS
 

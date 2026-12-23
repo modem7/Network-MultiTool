@@ -16,7 +16,7 @@ const maxSkew = 5 * time.Minute
 
 // checkHTTP makes one GET to the given address. It follows nothing, uses no proxy and reads no body.
 func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeout time.Duration, env Env) Check {
-	c := Check{Name: "http", Status: Fail, Details: []Detail{}}
+	c := Check{Name: "http", Status: Fail, Details: []Detail{}, to: a}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
