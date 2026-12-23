@@ -234,7 +234,7 @@ func (p *Proxy) open(ctx context.Context, t Target, a netip.Addr, timeout time.D
 		return nil, d
 	}
 	if p.scheme == "https" {
-		secured, shaken := shake(ctx, p.host, d, conn, start, env)
+		secured, shaken := shake(ctx, "the proxy", p.host, d, conn, start, env)
 		d = shaken
 		d.Evidence = notTarget(d.Evidence)
 		if d.Status == Fail {
@@ -327,6 +327,10 @@ func (p *Proxy) connect(conn net.Conn, to string) (net.Conn, int, error) {
 	limited := &io.LimitedReader{R: conn, N: maxAnswer}
 	br := bufio.NewReader(limited)
 	res, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
+	for err == nil && res.StatusCode >= 100 && res.StatusCode < 200 {
+		// An interim answer, such as 100: the real one follows, within the same limit.
+		res, err = http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
+	}
 	if err != nil {
 		if limited.N <= 0 {
 			err = errLongAnswer
@@ -417,7 +421,7 @@ func proxyVerdict(c Check, t Target) string {
 		case strings.HasPrefix(evidence, "no answer to CONNECT"):
 			return "The proxy did not answer the request to connect to the target. Likely: the proxy is waiting for a target that does not answer, or the port is not an HTTP proxy."
 		case wantsCertificate(evidence):
-			return needsCertificate + evidence + "."
+			return needsCertificate(evidence)
 		case strings.HasPrefix(evidence, "no usable answer"), strings.HasPrefix(evidence, errLongAnswer.Error()):
 			return "The proxy did not answer as an HTTP proxy does: " + evidence + ". Likely: the port is not an HTTP proxy, or it takes https:// and not http://."
 		case strings.HasPrefix(evidence, "handshake failed"):
@@ -440,7 +444,7 @@ func proxyVerdict(c Check, t Target) string {
 	}
 	if c.Name == "http" && direct(t) {
 		if wantsCertificate(evidence) {
-			return needsCertificate + evidence + "."
+			return needsCertificate(evidence)
 		}
 		for _, code := range []string{"502 ", "503 ", "504 "} {
 			if strings.HasPrefix(evidence, code) {
@@ -451,14 +455,19 @@ func proxyVerdict(c Check, t Target) string {
 	return ""
 }
 
-const needsCertificate = "The proxy refuses connections without a client certificate, and why has none to send: "
+const proxyAsks = "the proxy" + asksCertificate
+
+// needsCertificate is a guess: a proxy that only asks can end the connection for another reason.
+func needsCertificate(evidence string) string {
+	return "The connection to the proxy failed: " + evidence + ". Likely: the proxy requires a client certificate, and why has none to send."
+}
 
 // wantsCertificate is true when a proxy that asked for a client certificate ended the connection. One
 // that only asks can fail for another reason.
 func wantsCertificate(evidence string) bool {
 	over := strings.HasPrefix(evidence, "handshake failed") || strings.HasPrefix(evidence, connectEnded) ||
 		strings.HasPrefix(evidence, requestEnded)
-	return over && (strings.HasSuffix(evidence, "; "+asksCertificate) || strings.HasSuffix(evidence, "; "+sentNoCertificate))
+	return over && (strings.HasSuffix(evidence, "; "+proxyAsks) || strings.HasSuffix(evidence, "; "+proxyAsks+sentNone))
 }
 
 // refusalVerdict is the sentence for what refusal gives, and for a name that was not sent.

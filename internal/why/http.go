@@ -27,7 +27,7 @@ func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeo
 			return c
 		}
 		defer conn.Close()
-		through, asked = conn, opened.Evidence == sentNoCertificate
+		through, asked = conn, opened.Evidence == proxyAsks+sentNone
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -78,7 +78,7 @@ func checkHTTP(ctx context.Context, t Target, a netip.Addr, verified bool, timeo
 		if errors.Is(err, context.DeadlineExceeded) || through != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			c.Evidence = fmt.Sprintf("no response within %s", timeout)
 		} else if asked && direct(t) && ended(err) {
-			c.Evidence = requestEnded + mark(markError, env.errorText(err)) + "; " + sentNoCertificate
+			c.Evidence = requestEnded + mark(markError, env.errorText(err)) + "; " + proxyAsks + sentNone
 		} else {
 			c.Evidence = "no response: " + mark(markError, env.errorText(err))
 		}

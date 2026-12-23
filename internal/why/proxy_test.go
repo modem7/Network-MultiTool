@@ -992,7 +992,8 @@ func TestProxyWantsClientCertificate(t *testing.T) {
 				r := check(t, target, env)
 				parsed, _ := ParseTarget(target)
 				for _, r := range []Result{r, Redact(r, parsed)} {
-					if !strings.HasPrefix(r.Verdict, "The proxy refuses connections without a client certificate") {
+					if !strings.HasPrefix(r.Verdict, "The connection to the proxy failed: ") || strings.Contains(printed(r), "the server asks") ||
+						!strings.HasSuffix(r.Verdict, " Likely: the proxy requires a client certificate, and why has none to send.") {
 						t.Errorf("%x %d %q %s: %s", version, auth, user, target, printed(r))
 					}
 				}
@@ -1034,10 +1035,31 @@ func TestProxyOptionalClientCertificate(t *testing.T) {
 		env := proxyEnv(t, "https://proxy.lan:"+strconv.Itoa(l.Addr().(*net.TCPAddr).Port))
 		env.Roots = a.pool
 		r := check(t, "https://nas", env)
-		want(t, find(r, "proxy"), Fail, c.evidence, asksCertificate)
+		want(t, find(r, "proxy"), Fail, c.evidence, "the proxy asks for a client certificate")
 		wantVerdict(t, r, c.verdict)
 		if c.name == "other.lan" {
 			wantVerdict(t, r, "Nothing was sent to the proxy.")
 		}
 	}
+}
+
+// An interim answer comes before the real one, and does not lift the limits.
+func TestProxyInterimAnswer(t *testing.T) {
+	const interim = "HTTP/1.1 100 Continue\r\nX: y\r\n\r\nHTTP/1.1 103 Early Hints\r\n\r\n"
+	p := startProxy(t, "127.0.0.1:0", nil, "", says(interim+"HTTP/1.1 200 OK\r\n\r\n"))
+	want(t, find(check(t, "nas:22", proxyEnv(t, p.url("http", ""))), "proxy"), OK, "200: the proxy opened a tunnel")
+
+	want(t, find(refusedBy(t, "", interim+"HTTP/1.1 403 Reason\r\n\r\n"), "proxy"), Fail, "403: the proxy does not allow")
+	want(t, find(refusedBy(t, "", interim), "proxy"), Fail, connectEnded)
+	want(t, find(refusedBy(t, "", strings.Repeat(interim, maxAnswer/len(interim)+1)), "proxy"), Fail, "larger than 64 KiB")
+
+	p = startProxy(t, "127.0.0.1:0", nil, "", func(c net.Conn, _ *http.Request) {
+		for {
+			if _, err := io.WriteString(c, interim); err != nil {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
+	want(t, find(check(t, "nas:22", proxyEnv(t, p.url("http", ""))), "proxy"), Fail, "no answer to CONNECT within 1s")
 }

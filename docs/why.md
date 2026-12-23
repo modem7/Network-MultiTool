@@ -87,7 +87,7 @@ docker run --rm modem7/network-multitool:full why --proxy http://proxy.example.c
 `--proxy http[s]://[user:password@]host[:port]`
 
 - The port defaults to 80 for `http://` and 443 for `https://`. Write special characters of a user name or password
-  as `%XX`. A path, query or fragment is a usage error.
+  as `%XX`. A path other than `/`, a query or a fragment is a usage error.
 - **A password on the command line can be seen by other users of the machine in the process list, and stays in your
   shell history.** `why` itself does not print it. With an `http://` proxy it also crosses the network unencrypted.
 - The target is an `http`, `https` or `tls` URL, or `host:port`. An `smtp`, `imap` or `ldap` URL, a bare host and
@@ -101,7 +101,7 @@ docker run --rm modem7/network-multitool:full why --proxy http://proxy.example.c
   later checks are `skip`, and nothing is sent to the proxy.
 - A plain `http://` target is sent to the proxy as an ordinary request, without `CONNECT`, so an `http://` proxy has
   no `proxy` check there. A 407 is a failure of `http`. A 502, 503 or 504 can come from the proxy or the server,
-  and the verdict says so.
+  and the verdict says so. A 403 can come from either too, and is a warning, as it is without a proxy.
 - There is no `mtu` check.
 - Opening the tunnel and the target's own handshake or request **each** get the full `--timeout`, so `tls` and
   `http` can each take up to twice as long.

@@ -351,6 +351,10 @@ check_why_proxy() {
   proxy_says http://u:s3cret@127.0.0.1:80 https://localhost/ 1 \
     '.proxy == "fail" and .tls == "skip" and .http == "skip"' why-proxy-refused
 
+  # As an https proxy: the image's own certificate is self-signed, so nothing is sent to it.
+  proxy_says https://u:s3cret@127.0.0.1:443 https://localhost/ 1 \
+    '.tcp == "ok" and .proxy == "fail" and .tls == "skip" and .http == "skip"' why-proxy-https
+
   # A proxy that answers any CONNECT with a tunnel to nginx, whose certificate is self-signed.
   # shellcheck disable=SC2016
   if ! printf '%s\n' \

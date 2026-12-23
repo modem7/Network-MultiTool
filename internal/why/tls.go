@@ -16,8 +16,8 @@ import (
 const expiryWarning = 14 * 24 * time.Hour
 
 const (
-	asksCertificate   = "the server asks for a client certificate"
-	sentNoCertificate = asksCertificate + " and none was sent, so it may refuse the connection"
+	asksCertificate = " asks for a client certificate" // after who does
+	sentNone        = " and none was sent, so it may refuse the connection"
 )
 
 // checkTLS returns the check, the address the http check should use and whether its certificate verified.
@@ -73,7 +73,7 @@ func handshakeError(err error, env Env) string {
 // secure does the TLS handshake on an open connection, checks the certificates and closes it.
 func secure(ctx context.Context, t Target, d Detail, raw net.Conn, start time.Time, env Env) Detail {
 	defer raw.Close()
-	conn, d := shake(ctx, t.Host, d, raw, start, env)
+	conn, d := shake(ctx, "the server", t.Host, d, raw, start, env)
 	// Through a proxy only the connection below is closed: see abrupt.
 	if conn != nil && env.Proxy == nil {
 		conn.Close()
@@ -81,9 +81,9 @@ func secure(ctx context.Context, t Target, d Detail, raw net.Conn, start time.Ti
 	return d
 }
 
-// shake does the TLS handshake on an open connection and checks the certificates for host. The caller
-// closes the connection, which is nil when the handshake failed.
-func shake(ctx context.Context, host string, d Detail, raw net.Conn, start time.Time, env Env) (*tls.Conn, Detail) {
+// shake does the TLS handshake on an open connection and checks the certificates for host. Evidence
+// calls the other end who. The caller closes the connection, which is nil when the handshake failed.
+func shake(ctx context.Context, who, host string, d Detail, raw net.Conn, start time.Time, env Env) (*tls.Conn, Detail) {
 	// Verification is done below, so that every fault is reported and not only the first.
 	config := &tls.Config{InsecureSkipVerify: true}
 	asked := false
@@ -98,7 +98,7 @@ func shake(ctx context.Context, host string, d Detail, raw net.Conn, start time.
 	if err := conn.HandshakeContext(ctx); err != nil {
 		d.Evidence = handshakeError(err, env)
 		if asked {
-			d.Evidence += "; " + asksCertificate
+			d.Evidence += "; " + who + asksCertificate
 		}
 		return nil, d
 	}
@@ -136,14 +136,14 @@ func shake(ctx context.Context, host string, d Detail, raw net.Conn, start time.
 
 	if asked && len(faults) == 0 {
 		d.Status, d.timed = Warn, true
-		d.Evidence = sentNoCertificate
+		d.Evidence = who + asksCertificate + sentNone
 		return conn, d
 	}
 	left := leaf.NotAfter.Sub(now)
 	switch {
 	case len(faults) > 0:
 		if asked {
-			faults = append(faults, asksCertificate)
+			faults = append(faults, who+asksCertificate)
 		}
 		d.Evidence = strings.Join(faults, "; ")
 	case left < expiryWarning:
