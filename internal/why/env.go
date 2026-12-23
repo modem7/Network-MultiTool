@@ -22,6 +22,9 @@ type Env struct {
 	Now       func() time.Time
 	Getenv    func(string) string
 
+	Compare  netip.Addr // a second DNS server to ask for the name; the zero value asks none
+	LookupAt func(ctx context.Context, server netip.Addr, host string) ([]netip.Addr, error)
+
 	Refuse func(netip.Addr) bool // addresses that must not be reached; nil refuses none
 	Until  string                // the last check to run: dns, route, tcp, tls or http; "" is all
 
@@ -39,6 +42,9 @@ func SystemEnv() Env {
 	return Env{
 		Lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		},
+		LookupAt: func(ctx context.Context, server netip.Addr, host string) ([]netip.Addr, error) {
+			return lookupVia(ctx, net.JoinHostPort(server.String(), "53"), host)
 		},
 		Route:     systemRoute,
 		Resolvers: parseResolvers(string(resolvConf)),

@@ -43,10 +43,16 @@ func run(ctx context.Context, r *Result, t Target, timeout time.Duration, env En
 	var addrs []netip.Addr
 	if a, err := netip.ParseAddr(t.Host); err == nil {
 		addrs = []netip.Addr{a.Unmap()}
+		if env.Compare.IsValid() {
+			skip(r, []string{"compare"}, "not compared: the target is an address")
+		}
 	} else {
-		var dns Check
-		dns, addrs = checkDNS(ctx, t.Host, timeout, env)
+		dns, found, none := checkDNS(ctx, t.Host, timeout, env)
+		addrs = found
 		r.Checks = append(r.Checks, dns)
+		if env.Compare.IsValid() {
+			r.Checks = append(r.Checks, checkCompare(ctx, t.Host, addrs, none, timeout, env))
+		}
 		if env.Until == "dns" {
 			return
 		}

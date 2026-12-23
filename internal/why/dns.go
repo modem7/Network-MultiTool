@@ -11,7 +11,7 @@ import (
 )
 
 // checkDNS looks the name up and returns each address once.
-func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) (Check, []netip.Addr) {
+func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) (Check, []netip.Addr, bool) {
 	servers := make([]string, len(env.Resolvers))
 	for i, s := range env.Resolvers {
 		servers[i] = mark(markAddr, clean(s))
@@ -30,23 +30,19 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 	found, err := env.Lookup(ctx, host)
 
 	c := Check{Name: "dns", Status: Fail, Details: []Detail{}}
-	var addrs []netip.Addr
-	for _, a := range found {
-		if a = a.Unmap(); !slices.Contains(addrs, a) {
-			addrs = append(addrs, a)
-		}
-	}
+	addrs := unique(found)
+	none := false // the resolver answered, with nothing
 
 	var dnsErr *net.DNSError
 	switch {
 	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
-		c.Evidence = "no such name (" + source + ")"
+		c.Evidence, none = "no such name ("+source+")", true
 	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &dnsErr) && dnsErr.IsTimeout:
 		c.Evidence = "the lookup timed out (" + source + ")"
 	case err != nil:
 		c.Evidence = "the lookup failed: " + mark(markError, clean(err.Error())) + " (" + source + ")"
 	case len(addrs) == 0:
-		c.Evidence = "no addresses for the name (" + source + ")"
+		c.Evidence, none = "no addresses for the name ("+source+")", true
 	default:
 		text := make([]string, len(addrs))
 		for i, a := range addrs {
@@ -55,5 +51,16 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 		c.Status = OK
 		c.Evidence = mark(markHost, clean(host)) + " -> " + strings.Join(text, ", ") + " (" + source + ")"
 	}
-	return c, addrs
+	return c, addrs, none
+}
+
+// unique returns each address once, an IPv4-mapped one as IPv4.
+func unique(found []netip.Addr) []netip.Addr {
+	var out []netip.Addr
+	for _, a := range found {
+		if a = a.Unmap(); !slices.Contains(out, a) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
