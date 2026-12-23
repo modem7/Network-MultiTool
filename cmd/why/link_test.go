@@ -55,7 +55,8 @@ func TestLinkReportOnly(t *testing.T) {
 
 func TestLinkWatchesForATime(t *testing.T) {
 	code, out, _ := runLink(t, context.Background(), linkEnv(t), "--for", "3s", "wg0")
-	for _, want := range []string{"watching wg0 (times are UTC+00:00), Ctrl-C to stop", "0 drops in 3s watched"} {
+	for _, want := range []string{"Watching wg0 every 1s, Ctrl-C to stop. Times are UTC.\n", "Watched 3s, 0 drops, 0 changes.\n",
+		"2026-12-22T22:41:01Z  ok    state     up\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("out %q lacks %q", out, want)
 		}
@@ -80,19 +81,60 @@ func TestLinkPrintsEventsAndSummaryWhenStopped(t *testing.T) {
 		return ticks, func() {}
 	}
 	code, out, _ := runLink(t, ctx, env, "wg0")
-	if code != 1 || !strings.Contains(out, "  down\n") || !strings.Contains(out, "1 drop in ") {
+	if code != 1 || !strings.Contains(out, "Z  FAIL  state     down\n") || !strings.Contains(out, ", 1 drop, 1 change") {
 		t.Errorf("code %d, out %q", code, out)
 	}
 }
 
+// records reads --json output, one object a line.
+func records(t *testing.T, out string) []why.LinkRecord {
+	t.Helper()
+	var all []why.LinkRecord
+	for _, line := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+		var r why.LinkRecord
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("%v in %q", err, line)
+		}
+		if r.Schema != 1 || !strings.HasSuffix(r.Time, "Z") {
+			t.Errorf("schema or time in %q", line)
+		}
+		all = append(all, r)
+	}
+	return all
+}
+
 func TestLinkJSON(t *testing.T) {
 	code, out, _ := runLink(t, context.Background(), linkEnv(t), "--json", "--for", "2s", "wg0")
-	var r why.LinkResult
-	if err := json.Unmarshal([]byte(out), &r); err != nil {
-		t.Fatalf("%v in %q", err, out)
+	var kinds []string
+	all := records(t, out)
+	for _, r := range all {
+		kinds = append(kinds, r.Event)
 	}
-	if code != 0 || r.Interface != "wg0" || r.WatchedSeconds != 2 || !strings.Contains(out, `"events": []`) {
-		t.Errorf("code %d, out %q", code, out)
+	if got, want := strings.Join(kinds, " "), "start state state state state state stop"; code != 0 || got != want {
+		t.Fatalf("code %d, events %q", code, got)
+	}
+	if all[0].Interface != "wg0" || all[0].Interval != "1s" || all[2].Check != "state" || all[2].Status != why.OK {
+		t.Errorf("out %q", out)
+	}
+	if !strings.Contains(all[6].Verdict, "No drop seen") || !strings.Contains(out, `"watched_seconds":2,"drops":0,"changes":0`) {
+		t.Errorf("out %q", out)
+	}
+}
+
+func TestLinkJSONChange(t *testing.T) {
+	env := linkEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	env.Ticks = func() (<-chan time.Time, func()) {
+		os.WriteFile(filepath.Join(env.Sys, "class/net/wg0/carrier"), []byte("0"), 0o644)
+		cancel()
+		return nil, func() {}
+	}
+	_, out, _ := runLink(t, ctx, env, "--json", "wg0")
+	all := records(t, out)
+	c := all[len(all)-2]
+	if c.Event != "change" || c.Check != "state" || c.Status != why.Fail || c.State != "down" ||
+		c.Was == nil || c.Was.Status != why.OK || c.Was.Evidence != "up" {
+		t.Errorf("out %q", out)
 	}
 }
 
@@ -122,7 +164,7 @@ func TestLinkReadsOnceMoreWhenStopped(t *testing.T) {
 		return nil, func() {}
 	}
 	code, out, _ := runLink(t, ctx, env, "wg0")
-	if code != 1 || !strings.Contains(out, "  down\n") || !strings.Contains(out, "1 drop in ") {
+	if code != 1 || !strings.Contains(out, "Z  FAIL  state     down\n") || !strings.Contains(out, ", 1 drop, 1 change") {
 		t.Errorf("code %d, out %q", code, out)
 	}
 }

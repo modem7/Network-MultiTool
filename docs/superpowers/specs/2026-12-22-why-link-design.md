@@ -69,7 +69,8 @@ a driver without EEE, no `ethtool`). `internal/why/` stays standard library only
 
 ## Report
 
-Same shape as `why`: one line per check, then a verdict.
+Times and JSON are as `why watch` has them: UTC, RFC 3339, to the second. One line per check, each
+with the time, then a verdict. Below, the times are left out.
 
     ok    link     eth0, r8169, MAC aa:bb:cc:dd:ee:ff, MTU 1500
     ok    state    up, 1000 Mb/s full duplex, autonegotiation on
@@ -100,21 +101,27 @@ again from everything seen, and the summary ends with a second verdict.
 Each second it reads the state, counts, speed, duplex and counters. It prints a line when the change
 count rises, or the state, speed or duplex differ:
 
-    22:41:07  down
-    22:41:09  up, 100 Mb/s full duplex (was 1000); rx_crc_errors +12
-    22:43:30  up again; dropped and came back 2 times since the last check
+    2026-12-22T22:41:07Z  FAIL  state     down
+    2026-12-22T22:41:09Z  warn  state     up, 100 Mb/s full duplex (was 1000); rx_crc_errors +12
+    2026-12-22T22:43:30Z  FAIL  state     up again; dropped and came back 2 times since the last check
 
 An interface that disappears (a USB adapter resetting) is a line, and watching continues until it
 returns. Counters that go backwards were reset, and are counted from zero. At the end it prints the
-number of drops, the time watched, the time seen down and the counters that rose. Times are UTC in the image, which has no time zone data,
-and the line that starts watching names the offset.
+time watched, the number of drops and changes, the time seen down and the counters that rose. Each
+change line starts with the time and its status: `FAIL` when down, gone or dropped, `warn` for half
+duplex or a slower speed than both ends offer.
 
 ## JSON
 
-One object, printed at the end: `schema` (1), `interface`, `verdict`, `notes`, `checks` (as `why`, as they stand at the end),
-`watched_seconds`, `drops` and `events` (`time` in RFC 3339, `state`, `speed_mbps`, `duplex`,
-`drops`, `evidence`). With `--for 0`, `events` is empty. While watching with `--json`, nothing else
-goes to standard output.
+One object per line, as things happen. Every line has `schema` (1), `time` and `event`:
+
+- `start`: `interface`, `notes`, `interval` (absent with `--for 0`).
+- `state`: one for each check: `check`, `status`, `evidence`.
+- `change`: `check` (`state`), `status`, `evidence`, `was` (`status`, `evidence`), `state`,
+  `speed_mbps`, `duplex`, `drops`.
+- `stop`: `watched_seconds`, `drops`, `changes`, `verdict`, `summary`.
+
+While watching with `--json`, nothing else goes to standard output.
 
 ## Redaction
 

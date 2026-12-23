@@ -158,17 +158,17 @@ func (l *Link) refresh(ctx context.Context) {
 	}
 }
 
-// Started is when the watch began, and Watched how long it has run.
-func (l *Link) Started() time.Time     { return l.start }
+// Watched is how long the watch has run.
 func (l *Link) Watched() time.Duration { return l.last.Sub(l.start) }
 
 // Summary is what was seen over the whole watch.
 func (l *Link) Summary() []string {
-	first := plural(l.drops, "drop") + " in " + l.last.Sub(l.start).Round(time.Second).String() + " watched"
+	first := "Watched " + l.last.Sub(l.start).Round(time.Second).String() + ", " + plural(l.drops, "drop") + ", " +
+		plural(len(l.events), "change")
 	if l.downFor > 0 {
 		first += "; seen down for about " + l.downFor.Round(time.Second).String()
 	}
-	out := []string{first}
+	out := []string{first + "."}
 	var rose []string
 	for _, name := range errorCounters {
 		if n := l.rose[name]; n > 0 && isFault(name) {

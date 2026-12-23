@@ -59,15 +59,15 @@ docker run --rm -it --network host modem7/network-multitool:full why link
 machine, not your computer's. The same is true of WSL.
 
 ```
-ok    link     eth0, r8169, MAC 02:00:00:00:00:01, MTU 1500
-ok    state    up, 1000 Mb/s full duplex, autonegotiation on, pause off
-ok    changes  1 drop since the adapter was set up
-ok    errors   none
-warn  power    EEE on and active; runtime power management off; PCIe L1 off
+Watching eth0 every 1s, Ctrl-C to stop. Times are UTC.
+2026-12-22T22:41:00Z  ok    link      eth0, r8169, MAC 02:00:00:00:00:01, MTU 1500
+2026-12-22T22:41:00Z  ok    state     up, 1000 Mb/s full duplex, autonegotiation on, pause off
+2026-12-22T22:41:00Z  ok    changes   1 drop since the adapter was set up
+2026-12-22T22:41:00Z  ok    errors    none
+2026-12-22T22:41:00Z  warn  power     EEE on and active; runtime power management off; PCIe L1 off
 Verdict: No drop seen, but power: EEE on and active; runtime power management off; PCIe L1 off.
-watching eth0 (times are UTC+00:00), Ctrl-C to stop
-22:41:07  down
-22:41:09  up, 100 Mb/s full duplex (was 1000); rx_crc_errors +12
+2026-12-22T22:41:07Z  FAIL  state     down
+2026-12-22T22:41:09Z  warn  state     up, 100 Mb/s full duplex (was 1000); rx_crc_errors +12
 ```
 
 It reports the interface, then watches it until Ctrl-C and ends with a summary and a second verdict.
@@ -78,12 +78,14 @@ It reports the interface, then watches it until Ctrl-C and ends with a summary a
   adapter beneath, or asks you to name one if there are several.
 - `--for 10m` stops after ten minutes; `--for 0` reports once and does not watch.
 - It reads the interface once a second. The kernel's own count catches a drop shorter than that; times are
-  within a second. Times are UTC: the image has no time zone data.
+  within a second, in UTC.
 - A drop is the link going down or the adapter disappearing. The count "since the adapter was set up" also includes
   ordinary ones such as sleep or an unplugged cable, so only drops seen while watching count as a failure.
 - A `warn` on `power` is a setting to try turning off, not a proven cause. It does not change any setting, read the
   kernel log, or report Wi-Fi signal or power saving.
-- `--json` prints one object, when it stops. `--redact` swaps interface names and MAC addresses for `dev-1` and `mac-1`.
+- `--json` prints one object a line as things happen: `schema` (1), `time` and `event`. `start` has the `interface`,
+  `notes` and `interval`; each `state` one check (`check`, `status`, `evidence`); a `change` also has `was`, `state`,
+  `speed_mbps`, `duplex` and `drops`; `stop` has `watched_seconds`, `drops`, `changes`, `verdict` and `summary`. `--redact` swaps interface names and MAC addresses for `dev-1` and `mac-1`.
 - Exit code: `0` no failure, `1` it was down at the start or dropped while watched, `2` wrong usage.
 
 A bare `why link` is this command; to test a host of that name, use `why link:443`.

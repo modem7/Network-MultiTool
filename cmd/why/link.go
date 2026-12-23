@@ -17,7 +17,7 @@ const linkUsage = `usage: why link [--for DURATION] [--json] [--redact] [--timeo
 Reports an interface, then watches it and prints each change until Ctrl-C. Needs the host's
 network (--network host) on Linux. With no INTERFACE, the one the default route uses.
   --for DURATION      watch this long, then stop; 0 reports only
-  --json              print one JSON object when done
+  --json              print one JSON object a line, as things happen
   --redact            swap interface names and MAC addresses for placeholders, to share the output
   --timeout DURATION  limit for each ip or ethtool call (default 5s)
 
@@ -71,15 +71,31 @@ func link(ctx context.Context, args []string, stdout, stderr io.Writer, env why.
 	if err != nil {
 		return usageError(err.Error())
 	}
+	enc := json.NewEncoder(stdout)
+	enc.SetEscapeHTML(false)
+	var failure error
+	emit := func(r why.LinkRecord) {
+		if !*asJSON {
+			why.WriteLinkRecord(stdout, r)
+		} else if err := enc.Encode(r); err != nil {
+			failure = err
+		}
+	}
+
+	interval := time.Duration(0)
+	if watch != 0 {
+		interval = time.Second // as env.Ticks
+	}
+	first := l.Report()
+	for _, r := range l.Opening(first, interval) {
+		emit(r)
+	}
 	if !*asJSON {
-		why.WriteLink(stdout, l.Report())
+		fmt.Fprintf(stdout, "Verdict: %s\n", first.Verdict)
 	}
 	if watch != 0 {
 		ticks, stop := env.Ticks()
 		defer stop()
-		if !*asJSON {
-			fmt.Fprintf(stdout, "watching %s (times are UTC%s), Ctrl-C to stop\n", l.Name(), l.Started().Format("-07:00"))
-		}
 		// Ticks are not exact, so half of one short is long enough.
 		for stopped := false; !stopped; {
 			select {
@@ -87,28 +103,21 @@ func link(ctx context.Context, args []string, stdout, stderr io.Writer, env why.
 				stopped = true // one more reading, for a drop since the last
 			case <-ticks:
 			}
-			if e, ok := l.Poll(ctx); ok && !*asJSON {
-				fmt.Fprintf(stdout, "%s  %s\n", e.Time.Format(time.TimeOnly), e.Evidence)
+			if e, ok := l.Poll(ctx); ok {
+				emit(l.Change(e))
 			}
 			stopped = stopped || watch > 0 && l.Watched() >= watch-500*time.Millisecond
 		}
 	}
 
 	result := l.Report()
-	switch {
-	case *asJSON:
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(result); err != nil {
-			fmt.Fprintf(stderr, "why: %v\n", err)
-			return 1
-		}
-	case watch != 0:
-		for _, line := range l.Summary() {
-			fmt.Fprintln(stdout, line)
-		}
-		fmt.Fprintf(stdout, "Verdict: %s\n", result.Verdict)
+	// Without a watch a person has read it all already.
+	if *asJSON || watch != 0 {
+		emit(l.Closing(result))
+	}
+	if failure != nil {
+		fmt.Fprintf(stderr, "why: %v\n", failure)
+		return 1
 	}
 	return result.ExitCode()
 }

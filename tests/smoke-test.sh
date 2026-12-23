@@ -341,7 +341,7 @@ check_no_why() {
 
 check_why_link() {
   case $(run --rm --user 1000 --cap-drop ALL "$IMAGE" why link --for 0 --json 2>&1) in
-    *'"interface": "eth0"'*) pass why-link ;;
+    *'"interface":"eth0"'*) pass why-link ;;
     *) fail why-link "did not report eth0 without root or capabilities" ;;
   esac
 }

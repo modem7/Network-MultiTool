@@ -372,10 +372,13 @@ func TestLinkRedact(t *testing.T) {
 	f.cmds["ip -j route show default"] = `[{"dev":"vmbr0"}]`
 	delete(f.cmds, "ethtool --show-eee eth0")
 	f.wrong["ethtool --show-eee eth0"] = "cannot read eth0 02:00:00:00:00:01: permission denied"
-	r := f.open("", true).Report()
+	l := f.open("", true)
+	r := l.Report()
 
 	var text strings.Builder
-	WriteLink(&text, r)
+	for _, rec := range append(l.Opening(r, time.Second), l.Closing(r)) {
+		WriteLinkRecord(&text, rec)
+	}
 	out, err := json.Marshal(r)
 	if err != nil {
 		t.Fatal(err)

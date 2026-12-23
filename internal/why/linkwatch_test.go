@@ -58,7 +58,7 @@ func TestWatchDownAndUp(t *testing.T) {
 		t.Errorf("verdict %q", r.Verdict)
 	}
 	summary := strings.Join(l.Summary(), "\n")
-	if summary != "1 drop in 5s watched; seen down for about 2s\ncounters that rose: rx_crc_errors +12" {
+	if summary != "Watched 5s, 1 drop, 2 changes; seen down for about 2s.\ncounters that rose: rx_crc_errors +12" {
 		t.Errorf("summary %q", summary)
 	}
 }

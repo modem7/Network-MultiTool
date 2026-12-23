@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"time"
@@ -25,17 +24,6 @@ type LinkResult struct {
 
 // ExitCode is 1 when a check failed.
 func (r LinkResult) ExitCode() int { return Result{Checks: r.Checks}.ExitCode() }
-
-// WriteLink prints the report for a person.
-func WriteLink(w io.Writer, r LinkResult) {
-	for _, n := range r.Notes {
-		fmt.Fprintf(w, "note  %s\n", n)
-	}
-	for _, c := range r.Checks {
-		fmt.Fprintf(w, "%-6s%-9s%s\n", label(c.Status), c.Name, c.Evidence)
-	}
-	fmt.Fprintf(w, "Verdict: %s\n", r.Verdict)
-}
 
 // Link is one interface and what has been seen of it. What it keeps is marked; show makes it
 // fit to leave, unmarked or redacted.
@@ -60,6 +48,7 @@ type Link struct {
 	unshown map[string]uint64 // counters, since the latest event
 	ahead   int               // drops counted before the kernel counted them
 	events  []LinkEvent
+	was     LinkWas // the latest state line
 }
 
 // OpenLink reads an interface; with no name, the one the default route uses. An error is one of usage.
