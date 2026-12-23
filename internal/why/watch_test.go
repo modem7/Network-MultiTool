@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -349,8 +350,11 @@ func TestAskDNS(t *testing.T) {
 		return askDNS(ctx, addr)
 	}
 	// Any response counts, here "server failure". The question is for the root's name servers.
+	var mu sync.Mutex // question and queries belong to the server goroutines too
 	var question []byte
 	up := dnsServer(t, func(q []byte) []byte {
+		mu.Lock()
+		defer mu.Unlock()
 		question = append([]byte{}, q[12:]...)
 		out := append([]byte{}, q...)
 		out[2] |= 0x80
@@ -360,12 +364,16 @@ func TestAskDNS(t *testing.T) {
 	if err := ask(up); err != nil {
 		t.Errorf("up: %v", err)
 	}
+	mu.Lock()
 	if string(question) != "\x00\x00\x02\x00\x01" {
 		t.Errorf("question %q", question)
 	}
+	mu.Unlock()
 
 	queries := 0
 	second := dnsServer(t, func(q []byte) []byte {
+		mu.Lock()
+		defer mu.Unlock()
 		if queries++; queries == 1 {
 			return nil // a lost datagram
 		}

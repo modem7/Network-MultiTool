@@ -72,6 +72,26 @@ func TestCompareSkips(t *testing.T) {
 	want(t, find(r, "compare"), Skip, "not compared: the target is an address")
 }
 
+func TestCompareNeverSent(t *testing.T) {
+	env := compareEnv(lookupError(fakeEnv(), &net.DNSError{Err: "no such host", IsNotFound: true}), nil, nil)
+	env.LookupAt = func(context.Context, netip.Addr, string) ([]netip.Addr, error) {
+		t.Error("the server was asked")
+		return nil, nil
+	}
+	for host, text := range map[string]string{
+		"a..b":    "not compared: not a valid name",
+		"x.onion": "not compared: not looked up as typed: .onion names are not sent to DNS servers without a search domain added",
+	} {
+		c := find(check(t, host, env), "compare")
+		want(t, c, Skip, text)
+		if strings.Contains(c.Evidence, "no such name") {
+			t.Errorf("%s: %s", host, c.Evidence)
+		}
+	}
+	env.Hosts = parseHosts("192.0.2.5 x.onion\n")
+	want(t, find(check(t, "x.onion", env), "compare"), Skip, "not compared: the name is in /etc/hosts")
+}
+
 func TestCompareOrder(t *testing.T) {
 	gone := &net.DNSError{Err: "no such host", IsNotFound: true}
 	for _, env := range []Env{

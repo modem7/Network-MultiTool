@@ -13,6 +13,8 @@ func TestVerdict(t *testing.T) {
 	}{
 		{[]Check{{Name: "dns", Status: Fail, Evidence: "no such name"}}, "The name does not resolve. Likely:"},
 		{[]Check{{Name: "dns", Status: Fail, Evidence: "the lookup timed out"}}, "The lookup failed. Likely:"},
+		{[]Check{{Name: "dns", Status: Fail, Evidence: "not a valid name"}}, "The name is not a valid host name. Likely: a typo."},
+		{[]Check{{Name: "dns", Status: Fail, Evidence: "not looked up as typed: .onion names are not sent to DNS servers without a search domain added"}}, "The name was not looked up as typed, so nothing else could be tested."},
 		{[]Check{{Name: "route", Status: Fail}}, "No route to the address. Likely:"},
 		{[]Check{{Name: "tcp", Status: Fail, Evidence: "port 22 refused"}}, "Nothing is listening on the port, or a firewall rejects it. Likely:"},
 		{[]Check{{Name: "tcp", Status: Fail, Evidence: "port 22 timed out"}}, "No answer on the port. Likely: a firewall drops it, or the host is down."},

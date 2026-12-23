@@ -268,6 +268,14 @@ check_why() {
     *) fail why-compare-hosts "got: $_out" ;;
   esac
 
+  # A name that is never sent to a DNS server, so no network is needed.
+  _out=$(run --rm "$IMAGE" why a..b 2>&1)
+  _status=$?
+  case "$_status $_out" in
+    "1 "*"not a valid name"*) pass why-bad-name ;;
+    *) fail why-bad-name "exit $_status: $_out" ;;
+  esac
+
   # The image's own certificate is self-signed: tls fails and http still answers.
   start || { fail why-self "did not start"; return; }
   _out=$(docker exec "$NAME" why --json https://localhost:443/)

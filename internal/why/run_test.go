@@ -3,6 +3,7 @@ package why
 import (
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"net/netip"
 	"strings"
@@ -104,10 +105,64 @@ func TestDNSNoAddresses(t *testing.T) {
 func TestDNSHostsFile(t *testing.T) {
 	env := fakeEnv("192.0.2.1")
 	env.Hosts["nas"] = true
-	c := find(check(t, "NAS.", env), "dns")
-	want(t, c, OK, "/etc/hosts")
-	if strings.Contains(c.Evidence, "resolver") {
-		t.Errorf("credits a resolver: %s", c.Evidence)
+	env.Hosts["box.lan"] = true
+	for _, host := range []string{"NAS", "Box.LAN."} {
+		c := find(check(t, host, env), "dns")
+		want(t, c, OK, "/etc/hosts")
+		if strings.Contains(c.Evidence, "resolver") {
+			t.Errorf("%s credits a resolver: %s", host, c.Evidence)
+		}
+	}
+	// A final dot matters for a single label, so Go asks the resolver for this one.
+	if c := find(check(t, "nas.", env), "dns"); strings.Contains(c.Evidence, "/etc/hosts") {
+		t.Errorf("credits the file: %s", c.Evidence)
+	}
+}
+
+// ParseTarget refuses some of these names, so the target is built by hand.
+func TestDNSNeverSent(t *testing.T) {
+	const onion = "not looked up as typed: .onion names are not sent to DNS servers without a search domain added"
+	const typo = "The name is not a valid host name. Likely: a typo."
+	const unasked = "The name was not looked up as typed, so nothing else could be tested."
+	gone := &net.DNSError{Err: "no such host", IsNotFound: true}
+	for _, c := range []struct{ host, evidence, verdict string }{
+		{"a..b", "not a valid name", typo},
+		{"bücher.lan", "not a valid name", typo},
+		{"x.onion", onion, unasked},
+		{"X.ONION.", onion, unasked},
+	} {
+		for how, env := range map[string]Env{"not found": lookupError(fakeEnv(), gone), "empty": fakeEnv()} {
+			r := Run(context.Background(), Target{Host: c.host}, time.Second, env)
+			dns := find(r, "dns")
+			if dns.Status != Fail || dns.Evidence != c.evidence || r.Verdict != c.verdict || r.ExitCode() != 1 {
+				t.Errorf("%s, %s: %s %q, exit %d, verdict %q", c.host, how, dns.Status, dns.Evidence, r.ExitCode(), r.Verdict)
+			}
+		}
+		if _, _, none := checkDNS(context.Background(), c.host, time.Second, lookupError(fakeEnv(), gone)); none {
+			t.Errorf("%s: counted as an answer of none", c.host)
+		}
+	}
+}
+
+// What a lookup finds, or how it fails, is still reported for such a name.
+func TestDNSNeverSentButFound(t *testing.T) {
+	want(t, find(check(t, "a..b", fakeEnv("192.0.2.1")), "dns"), OK, "192.0.2.1")
+	env := lookupError(fakeEnv(), context.DeadlineExceeded)
+	want(t, find(check(t, "a..b", env), "dns"), Fail, "timed out")
+}
+
+func TestValidName(t *testing.T) {
+	long := strings.Repeat("a", 63)
+	full := strings.Repeat(long+".", 3) + strings.Repeat("a", 61) // 253 bytes
+	for name, valid := range map[string]bool{
+		"nas": true, "nas.": true, "a_b.lan": true, long: true, long + ".lan": true, ".": true,
+		full: true, full + ".": true, full + "a": false,
+		"": false, "a..b": false, ".a": false, "-a": false, "a.-b": false, "a-.b": false, "a-": false,
+		"1.2.3": false, long + "a": false, long + "a.lan": false, "bücher.lan": false, "a b": false,
+	} {
+		if validName(name) != valid {
+			t.Errorf("%q: valid %v, want %v", name, !valid, valid)
+		}
 	}
 }
 
@@ -179,5 +234,15 @@ func TestParseResolvConfAndHosts(t *testing.T) {
 	hosts := parseHosts("127.0.0.1\tlocalhost NAS.lan # old\n# 1.2.3.4 gone\n")
 	if !hosts["localhost"] || !hosts["nas.lan"] || hosts["gone"] || hosts["old"] {
 		t.Errorf("hosts %v", hosts)
+	}
+}
+
+// Go ignores a line whose address netip.ParseAddr rejects. An IPv6 zone is accepted.
+func TestParseHostsBadAddress(t *testing.T) {
+	hosts := parseHosts("300.1.1.1 a.lan\n192.168.001.005 b.lan\n10.1 c.lan\nfe80::1% d.lan\n192.0.2.1%eth0 e.lan\nnonsense f.lan\n" +
+		"fe80::1%eth0 zoned.lan\n::1 six.lan\n::ffff:192.0.2.1 mapped.lan\n")
+	want := map[string]bool{"zoned.lan": true, "six.lan": true, "mapped.lan": true}
+	if !maps.Equal(hosts, want) {
+		t.Errorf("hosts %v, want %v", hosts, want)
 	}
 }

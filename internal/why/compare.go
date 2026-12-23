@@ -20,6 +20,10 @@ func checkCompare(ctx context.Context, host string, ours []netip.Addr, none bool
 		c.Evidence = "not compared: the name is in /etc/hosts"
 		return c
 	}
+	if why := unsent(host); why != "" {
+		c.Evidence = "not compared: " + why
+		return c
+	}
 	server := mark(markAddr, env.Compare.String())
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -75,5 +79,5 @@ func lookupVia(ctx context.Context, server, host string) ([]netip.Addr, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, server)
 		},
 	}
-	return r.LookupNetIP(ctx, "ip", host)
+	return lookupIP(ctx, r, host)
 }
