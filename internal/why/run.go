@@ -26,7 +26,10 @@ func run(ctx context.Context, r *Result, t Target, timeout time.Duration, env En
 	var later []string
 	if t.Port != 0 {
 		later = append(later, "tcp")
-		if t.Scheme == "https" || t.Scheme == "tls" || t.Scheme == "" && t.Port == 443 {
+		if t.starttls() {
+			later = append(later, "starttls")
+		}
+		if t.starttls() || t.Scheme == "https" || t.Scheme == "tls" || t.Scheme == "" && t.Port == 443 {
 			later = append(later, "tls")
 		}
 		if t.Scheme == "http" || t.Scheme == "https" {
@@ -97,6 +100,14 @@ func run(ctx context.Context, r *Result, t Target, timeout time.Duration, env En
 	r.Checks = append(r.Checks, tcp)
 	if len(open) == 0 {
 		skip(r, later[1:], "no open port")
+		return
+	}
+	if slices.Contains(later, "starttls") {
+		upgraded, cert := checkSTARTTLS(ctx, t, open, timeout, env)
+		r.Checks = append(r.Checks, upgraded)
+		if slices.Contains(later, "tls") {
+			r.Checks = append(r.Checks, cert)
+		}
 		return
 	}
 	use, verified := open[0], true

@@ -26,7 +26,7 @@ type Env struct {
 	LookupAt func(ctx context.Context, server netip.Addr, host string) ([]netip.Addr, error)
 
 	Refuse func(netip.Addr) bool // addresses that must not be reached; nil refuses none
-	Until  string                // the last check to run: dns, route, tcp, tls or http; "" is all
+	Until  string                // the last check to run: dns, route, tcp, starttls, tls or http; "" is all
 
 	// Only a watch uses these.
 	Gateways func(ctx context.Context) ([]Route, error)            // the default routes

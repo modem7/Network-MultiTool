@@ -11,14 +11,20 @@ import (
 	"unicode"
 )
 
-// Target is what was asked about. Scheme is "", "http", "https" or "tls"; Port 0 means none was given.
+// Target is what was asked about. Scheme is "", "http", "https", "tls", "smtp", "imap" or "ldap";
+// Port 0 means none was given.
 type Target struct {
 	Scheme, Host string
 	Port         int
 	URL          *url.URL
 }
 
-var defaultPorts = map[string]int{"http": 80, "https": 443, "tls": 443}
+var defaultPorts = map[string]int{"http": 80, "https": 443, "tls": 443, "smtp": 25, "imap": 143, "ldap": 389}
+
+// starttls is true for a protocol that begins in plain text and switches to TLS.
+func (t Target) starttls() bool { return startsPlain(t.Scheme) }
+
+func startsPlain(scheme string) bool { return scheme == "smtp" || scheme == "imap" || scheme == "ldap" }
 
 // ParseTarget reads a URL, host:port or bare host. Its errors never repeat the input, which may hold a password.
 func ParseTarget(s string) (Target, error) {
@@ -62,10 +68,13 @@ func parseURL(s string) (Target, error) {
 	}
 	port, known := defaultPorts[u.Scheme]
 	if !known {
-		return Target{}, errors.New("the URL must start with http://, https:// or tls://")
+		return Target{}, errors.New("the URL must start with http://, https://, tls://, smtp://, imap:// or ldap://")
 	}
 	if u.Hostname() == "" {
 		return Target{}, errors.New("the URL has no host")
+	}
+	if startsPlain(u.Scheme) && (u.User != nil || u.Path != "" && u.Path != "/" || strings.ContainsAny(s, "?#")) {
+		return Target{}, errors.New("an smtp://, imap:// or ldap:// URL takes only a host and a port")
 	}
 	if p := u.Port(); p != "" {
 		if port, err = parsePort(p); err != nil {
