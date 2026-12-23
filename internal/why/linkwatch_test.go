@@ -205,3 +205,26 @@ func TestWatchStoppedWhileReadingSettings(t *testing.T) {
 		t.Errorf("power = %q", got)
 	}
 }
+
+func TestWatchReadsSettingsAgainAfterABriefDrop(t *testing.T) {
+	f := newSys(t)
+	l := f.watched()
+	f.cmds["ethtool -a eth0"] = strings.ReplaceAll(pauseOff, "off", "on")
+	f.attrs("eth0", map[string]string{"carrier_down_count": "2"}) // too short to be seen down
+	f.event(l, "up", 1, "up again; dropped and came back 1 time since the last check")
+	if got := linkCheck(l.Report(), "state").Evidence; !strings.Contains(got, "pause RX on") && !strings.Contains(got, "pause on") {
+		t.Errorf("settings not read again: %q", got)
+	}
+}
+
+func TestWatchResetWhileDownIsNoDrop(t *testing.T) {
+	f := newSys(t)
+	l := f.watched()
+	f.attrs("eth0", map[string]string{"operstate": "down", "carrier": "0", "carrier_down_count": "2"})
+	f.event(l, "down", 1, "down")
+	f.attrs("eth0", map[string]string{"ifindex": "9", "carrier_down_count": "1"})
+	f.quiet(l)
+	if r := l.Report(); r.Drops != 1 {
+		t.Errorf("drops %d", r.Drops)
+	}
+}

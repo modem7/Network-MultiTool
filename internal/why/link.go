@@ -162,7 +162,7 @@ func (l *Link) Report() LinkResult {
 		notes = append(notes, l.show(n))
 	}
 	r := LinkResult{Schema: 1, Interface: l.Name(), Notes: notes, Checks: checks,
-		WatchedSeconds: int(l.last.Sub(l.start).Seconds()), Drops: l.drops, Events: l.events}
+		WatchedSeconds: int(l.last.Sub(l.start).Round(time.Second).Seconds()), Drops: l.drops, Events: l.events}
 	r.Verdict = l.verdict(r)
 	return r
 }

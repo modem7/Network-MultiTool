@@ -53,14 +53,14 @@ func (l *Link) Poll(ctx context.Context) (LinkEvent, bool) {
 	default:
 		if reset {
 			drops, l.ahead = cur.drops, 0
-			if prev.up {
+			switch {
+			case prev.up:
 				drops = max(drops, 1)
+			case !cur.up:
+				drops = max(drops-1, 0) // the adapter counts one for coming back without a link
 			}
 		} else {
 			drops = l.dropped(prev, cur)
-		}
-		if reset || cur.up && !prev.up {
-			l.refresh(ctx)
 		}
 		was := ""
 		// A speed or duplex that cannot be read for a moment is not a change.
@@ -69,6 +69,10 @@ func (l *Link) Poll(ctx context.Context) (LinkEvent, bool) {
 			was = fmt.Sprintf(" (was %d)", l.speed)
 		}
 		changed := cur.up && (faster || cur.duplex != "" && cur.duplex != l.duplex)
+		// A drop too short to see can still have renegotiated the link.
+		if reset || changed || cur.up && (!prev.up || drops > 0) {
+			l.refresh(ctx)
+		}
 		switch {
 		case cur.up && prev.up && drops > 0:
 			what = "up again; dropped and came back " + plural(drops, "time") + " since the last check"
