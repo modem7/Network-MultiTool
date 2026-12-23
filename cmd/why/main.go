@@ -22,7 +22,7 @@ import (
 
 var version = "dev" // set by the build
 
-const usage = `usage: why [--json] [--redact] [--timeout DURATION] [--compare-dns SERVER] TARGET
+const usage = `usage: why [--json] [--redact] [--timeout DURATION] [--compare-dns SERVER] [--proxy URL] TARGET
        why link [INTERFACE]    watch a Linux host's interface for drops; why link --help
        why watch [--interval DURATION] [--for DURATION] [options] TARGET
                   repeat the checks, with the gateway and DNS resolver; print changes, then timings
@@ -34,6 +34,7 @@ TARGET is a URL (http, https, tls, smtp, imap or ldap), host:port or a bare host
   --redact            swap addresses and names for placeholders, to share the output
   --timeout DURATION  limit for each network step (default 5s)
   --compare-dns SERVER  also ask this DNS server (an IP address) for the name; not for watch or tui
+  --proxy URL         test through this HTTP or HTTPS proxy; not for watch, tui or mcp
   --interval DURATION time between rounds of a watch (default 10s, at least 1s)
   --for DURATION      end a watch after this long (default: at Ctrl-C)
   --slow DURATION     in a watch, print when a check starts and stops taking longer than this
@@ -71,6 +72,13 @@ func run(args []string, stdout, stderr io.Writer, env why.Env) int {
 		return err
 	})
 
+	// Read after the parsing, as the flag package would hide why it is wrong.
+	var proxy *string
+	fs.Func("proxy", "", func(value string) error {
+		proxy = &value
+		return nil
+	})
+
 	// The flag package stops at the first other argument, so carry on after each.
 	var targets []string
 	for {
@@ -95,6 +103,19 @@ func run(args []string, stdout, stderr io.Writer, env why.Env) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "why: %v\n%s", err, usage)
 		return 2
+	}
+	if proxy != nil {
+		// Neither error repeats the value, which may hold a password.
+		if env.Proxy, err = why.ParseProxy(*proxy); err == nil {
+			err = why.ProxyTarget(target)
+		}
+		if err == nil && env.Compare.IsValid() {
+			err = errors.New("--compare-dns cannot be used with --proxy")
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "why: %v\n%s", err, usage)
+			return 2
+		}
 	}
 
 	if *redact || env.Proxy != nil {

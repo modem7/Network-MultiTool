@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
@@ -117,6 +121,100 @@ func TestRunRedact(t *testing.T) {
 		_, stdout, _ := call(args...)
 		if strings.Contains(stdout, "192.0.2.77") || !strings.Contains(stdout, "public-ip-1") {
 			t.Errorf("%v: got %q", args, stdout)
+		}
+	}
+}
+
+func TestProxyFlag(t *testing.T) {
+	// A plain http:// target is sent to the proxy as it is, so this server answers as both.
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != "target.invalid" || r.Header.Get("Proxy-Authorization") == "" {
+			w.WriteHeader(http.StatusTeapot)
+		}
+	}))
+	defer proxy.Close()
+	defer log.SetOutput(log.Writer())
+	at := strings.Replace(proxy.URL, "://", "://u:s3cret@", 1)
+
+	for _, args := range [][]string{
+		{"--proxy", at, "http://target.invalid/"},
+		{"http://target.invalid/", "--proxy=" + at},
+	} {
+		env := why.SystemEnv()
+		env.Getenv = func(string) string { return "" }
+		var out, errOut bytes.Buffer
+		code := run(args, &out, &errOut, env)
+		got := out.String() + errOut.String()
+		if code != 0 || !strings.Contains(got, "proxy: port") || !strings.Contains(got, "200 in") || strings.Contains(got, "s3cret") {
+			t.Errorf("%v: code %d, got %q", args, code, got)
+		}
+	}
+}
+
+func TestProxyUsageErrors(t *testing.T) {
+	const proxy = "http://u:s3cret@192.0.2.1:3128"
+	sent := func() { t.Error("something was sent") }
+	env := why.Env{
+		Getenv: func(string) string { return "" },
+		Lookup: func(context.Context, string) ([]netip.Addr, error) { sent(); return nil, errors.New("no") },
+		Route:  func(context.Context, netip.Addr) (why.Route, error) { sent(); return why.Route{}, errors.New("no") },
+	}
+	for _, c := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"--proxy", "ftp://u:s3cret@h", "http://a/"}, "the proxy must start with"},
+		{[]string{"http://a/", "--proxy", "u:s3cret@h:3128"}, "the proxy must start with"},
+		{[]string{"--proxy=" + proxy + "/s3cret", "http://a/"}, "the proxy takes only"},
+		{[]string{"--proxy", "", "http://a/"}, "the proxy must start with"},
+		{[]string{"--proxy", proxy, "nas"}, "needs a port"},
+		{[]string{"--proxy", proxy, "smtp://mail.example.com"}, "cannot be tested through a proxy"},
+		{[]string{"imap://mail.example.com", "--proxy", proxy}, "cannot be tested through a proxy"},
+		{[]string{"--proxy", proxy, "ldap://dir.example.com"}, "cannot be tested through a proxy"},
+		{[]string{"--proxy", proxy, "--compare-dns", "192.0.2.53", "http://a/"}, "--compare-dns cannot be used with --proxy"},
+		{[]string{"--compare-dns", "192.0.2.53", "http://a/", "--proxy", proxy}, "--compare-dns cannot be used with --proxy"},
+		{[]string{"--proxy", proxy}, "give one target"},
+		{[]string{"http://a/", "--proxy"}, "unknown option or bad value"},
+		{[]string{"watch", "--proxy", proxy, "http://a/"}, "unknown option or bad value"},
+		{[]string{"tui", "--proxy=" + proxy, "http://a/"}, "unknown option or bad value"},
+		{[]string{"mcp", "--proxy", proxy}, "takes no arguments"},
+		{[]string{"link", "--proxy", proxy}, ""},
+	} {
+		var out, errOut bytes.Buffer
+		code := run(c.args, &out, &errOut, env)
+		if code != 2 || out.Len() != 0 || !strings.Contains(errOut.String(), c.says) || strings.Contains(errOut.String(), "s3cret") {
+			t.Errorf("%q: code %d, stdout %q, stderr %q", c.args, code, out.String(), errOut.String())
+		}
+	}
+}
+
+// net/http logs some of what a server sends, in which a proxy could repeat its password.
+func TestProxyDiscardsLog(t *testing.T) {
+	defer log.SetOutput(log.Writer())
+	for _, c := range []struct {
+		args []string
+		kept bool
+	}{
+		{[]string{"192.0.2.1:443"}, true},
+		{[]string{"--proxy", "http://192.0.2.1:3128", "192.0.2.2:443"}, false},
+	} {
+		var logged bytes.Buffer
+		log.SetOutput(&logged)
+		run(append(c.args, "--timeout", "10ms"), io.Discard, io.Discard, why.Env{
+			Route: func(context.Context, netip.Addr) (why.Route, error) { return why.Route{}, errors.New("none") },
+		})
+		log.Print("after")
+		if kept := logged.Len() > 0; kept != c.kept {
+			t.Errorf("%v: log kept %v", c.args, kept)
+		}
+	}
+}
+
+func TestUsageNamesProxy(t *testing.T) {
+	_, out, _ := call("--help")
+	for _, want := range []string{"[--proxy URL]", "--proxy URL         test through this HTTP or HTTPS proxy; not for watch, tui or mcp\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("usage lacks %q", want)
 		}
 	}
 }
