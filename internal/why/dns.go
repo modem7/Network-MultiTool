@@ -38,6 +38,10 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 	if errors.As(err, &silent) {
 		err = nil // the addresses that did come are the answer
 	}
+	late := errors.Is(err, errLate)
+	if late {
+		err = nil
+	}
 
 	var suffix *suffixFailed
 	var dnsErr *net.DNSError
@@ -64,7 +68,7 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 			text[i] = mark(markAddr, a.String())
 		}
 		c.Status = OK
-		c.took, c.timed = took, true
+		c.took, c.timed = took, !late // late, the time is only the limit
 		c.Evidence = mark(markHost, clean(host)) + " -> " + strings.Join(text, ", ") + " (" + source + ")"
 		if silent != nil {
 			// Not timed: the time is that of the silence.

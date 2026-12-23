@@ -217,11 +217,11 @@ func TestLookupNotSilentType(t *testing.T) {
 		ip, ip4, ip6 answer
 		want         answer
 	}{
-		{"both answered", late, v4, v6, answer{addrs: append(slices.Clone(v4.addrs), v6.addrs...)}},
-		{"the other failed", late, v4, broken, v4},
-		{"the other has none", late, v4, gone, v4},
-		{"the other is empty", late, v4, answer{}, v4},
-		{"IPv4 is empty", late, answer{}, v6, v6},
+		{"both answered", late, v4, v6, answer{append(slices.Clone(v4.addrs), v6.addrs...), errLate}},
+		{"the other failed", late, v4, broken, answer{v4.addrs, errLate}},
+		{"the other has none", late, v4, gone, answer{v4.addrs, errLate}},
+		{"the other is empty", late, v4, answer{}, answer{v4.addrs, errLate}},
+		{"IPv4 is empty", late, answer{}, v6, answer{v6.addrs, errLate}},
 		{"no addresses", late, gone, late, late},
 		{"not a timeout", broken, v4, late, broken},
 		{"none, then silence", gone, gone, late, late},

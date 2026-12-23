@@ -31,7 +31,7 @@ func checkCompare(ctx context.Context, host string, ours []netip.Addr, none bool
 	found, err := env.LookupAt(ctx, env.Compare, host)
 	theirs := unique(found)
 	var silent *silentType
-	if errors.As(err, &silent) {
+	if errors.As(err, &silent) || errors.Is(err, errLate) {
 		err = nil // the addresses that did come are the answer
 	}
 

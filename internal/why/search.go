@@ -66,6 +66,9 @@ func parseNdots(v string) int {
 	return min(n, 15)
 }
 
+// short is true for a name that is tried with the domains first.
+func (s searchList) short(host string) bool { return strings.Count(host, ".") < s.ndots }
+
 // names gives host with each domain added, with a final dot so that nothing more is. It leaves out names
 // that are not sent, and those in /etc/hosts, which a lookup would answer from there.
 func (s searchList) names(host string) []string {
@@ -81,14 +84,14 @@ func (s searchList) names(host string) []string {
 	return out
 }
 
-// suffixFailed says that a name was not found, but that the lookup failed for it with a search domain
-// added. Go's resolver reports only the first.
+// suffixFailed says that the lookup failed for a name with a search domain added, which Go's resolver does
+// not say.
 type suffixFailed struct {
 	name   string // the one that failed, without the final dot
 	cause  error  // why
-	answer error  // "not found", for the name itself
+	answer error  // what the name itself gave: "not found", unless short
 	short  bool   // the name has fewer dots than ndots, so it is most likely meant to have a domain added
-	empty  bool   // the name itself exists, with no addresses
+	empty  bool   // the name itself exists, with no addresses; means nothing if short
 }
 
 func (e *suffixFailed) Error() string {
@@ -103,44 +106,68 @@ func (e *suffixFailed) Unwrap() error {
 	return e.answer
 }
 
-// lookupSuffixed asks for host with each search domain added, all at once, after host itself gave err or,
-// when that is nil, no addresses. It returns the first addresses in the order of the list, else the first
-// failure as a *suffixFailed, else err.
-func lookupSuffixed(ctx context.Context, r ipLookup, host string, s searchList, err error) ([]netip.Addr, error) {
-	type result struct {
-		addrs []netip.Addr
-		err   error
+// newSuffixFailed is the failure for name; own is what host itself gave: "not found", or nil for no addresses.
+func newSuffixFailed(host string, s searchList, name string, cause, own error) *suffixFailed {
+	e := &suffixFailed{
+		name:   strings.TrimSuffix(name, "."),
+		cause:  cause,
+		answer: own,
+		short:  s.short(host),
+		empty:  own == nil,
 	}
-	names := s.names(host)
-	answers := make([]chan result, len(names))
+	if e.empty {
+		e.answer = &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	return e
+}
+
+// askRooted asks for a name with a final dot, to which no search domain is added.
+func askRooted(ctx context.Context, r ipLookup, name string) <-chan lookupReply {
+	return inBackground(func() ([]netip.Addr, error) { return lookupIP(ctx, r, name, searchList{}) })
+}
+
+func askEach(ctx context.Context, r ipLookup, names []string) []<-chan lookupReply {
+	out := make([]<-chan lookupReply, len(names))
 	for i, name := range names {
-		answers[i] = make(chan result, 1) // nobody may be left to receive it
-		go func() {
-			addrs, err := lookupIP(ctx, r, name, searchList{})
-			answers[i] <- result{addrs, err}
-		}()
+		out[i] = askRooted(ctx, r, name)
 	}
+	return out
+}
+
+// lookupSuffixed is for when host itself gave err or, when that is nil, no addresses. From the replies for
+// names it returns the first addresses in the order of the list, else the first failure as a
+// *suffixFailed, else err.
+func lookupSuffixed(host string, s searchList, names []string, replies []<-chan lookupReply, err error) ([]netip.Addr, error) {
 	var failed *suffixFailed
 	for i, name := range names {
-		got := <-answers[i]
+		got := <-replies[i]
 		if len(got.addrs) > 0 {
 			return got.addrs, got.err
 		}
 		if failed == nil && got.err != nil && !notFound(got.err) {
-			failed = &suffixFailed{
-				name:   strings.TrimSuffix(name, "."),
-				cause:  got.err,
-				answer: err,
-				short:  strings.Count(host, ".") < s.ndots,
-				empty:  err == nil,
-			}
+			failed = newSuffixFailed(host, s, name, got.err, err)
 		}
 	}
 	if failed == nil {
 		return nil, err
 	}
-	if failed.empty {
-		failed.answer = &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
-	}
 	return nil, failed
+}
+
+// silentSuffix is for when the time ran out. It gives the first of names to blame, or nil when that is not
+// known: for a short host one that timed out, else one that failed in any way, if bare says that host itself
+// is not there.
+func silentSuffix(host string, s searchList, names []string, bare <-chan lookupReply, replies []<-chan lookupReply) *suffixFailed {
+	own := <-bare
+	if !s.short(host) && (len(own.addrs) > 0 || own.err != nil && !notFound(own.err)) {
+		return nil
+	}
+	for i, name := range names {
+		got := <-replies[i]
+		if len(got.addrs) > 0 || got.err == nil || notFound(got.err) || s.short(host) && !timedOut(got.err) {
+			continue
+		}
+		return newSuffixFailed(host, s, name, got.err, own.err)
+	}
+	return nil
 }
