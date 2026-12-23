@@ -41,7 +41,7 @@ func SystemEnv() Env {
 	hosts, _ := os.ReadFile("/etc/hosts")
 	return Env{
 		Lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
-			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+			return lookupIP(ctx, net.DefaultResolver, host)
 		},
 		LookupAt: func(ctx context.Context, server netip.Addr, host string) ([]netip.Addr, error) {
 			return lookupVia(ctx, net.JoinHostPort(server.String(), "53"), host)

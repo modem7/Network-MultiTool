@@ -1,0 +1,132 @@
+package why
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"net"
+	"net/netip"
+	"testing"
+	"time"
+)
+
+// What the fake server does with one question type.
+const (
+	record   = "record"
+	empty    = "empty"
+	nxdomain = "NXDOMAIN"
+	servfail = "SERVFAIL"
+	refused  = "REFUSED"
+	silence  = "silence"
+)
+
+// typedDNS answers A questions as a says and AAAA questions as aaaa says.
+func typedDNS(t *testing.T, a, aaaa string) string {
+	t.Helper()
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			n, from, err := conn.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			end := 12
+			for end < n && buf[end] != 0 {
+				end += int(buf[end]) + 1
+			}
+			end += 5
+			qtype := binary.BigEndian.Uint16(buf[end-4:])
+			how := aaaa
+			data := netip.MustParseAddr("2001:db8::7").AsSlice()
+			if qtype == 1 {
+				how, data = a, []byte{192, 0, 2, 7}
+			}
+			reply := append([]byte{buf[0], buf[1], 0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0}, buf[12:end]...)
+			switch how {
+			case silence:
+				continue
+			case servfail:
+				reply[3] |= 2
+			case nxdomain:
+				reply[3] |= 3
+			case refused:
+				reply[3] |= 5
+			case record:
+				reply[7] = 1
+				reply = append(reply, 0xc0, 12, 0, byte(qtype), 0, 1, 0, 0, 0, 60, 0, byte(len(data)))
+				reply = append(reply, data...)
+			}
+			conn.WriteTo(reply, from)
+		}
+	}()
+	return conn.LocalAddr().String()
+}
+
+func lookupTyped(t *testing.T, a, aaaa string, limit time.Duration) ([]netip.Addr, error) {
+	t.Helper()
+	server := typedDNS(t, a, aaaa)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	start := time.Now()
+	got, err := lookupVia(ctx, server, "nas.test.")
+	if took := time.Since(start); took > limit*3/2 {
+		t.Errorf("took %v with a limit of %v", took, limit)
+	}
+	return got, err
+}
+
+func isNotFound(err error) bool {
+	var dnsErr *net.DNSError
+	return errors.As(err, &dnsErr) && dnsErr.IsNotFound
+}
+
+func TestLookupOneTypeFails(t *testing.T) {
+	for _, failure := range []string{servfail, refused, silence} {
+		for _, other := range []string{empty, nxdomain} {
+			for _, pair := range [][2]string{{failure, other}, {other, failure}} {
+				t.Run("A "+pair[0]+", AAAA "+pair[1], func(t *testing.T) {
+					got, err := lookupTyped(t, pair[0], pair[1], time.Second)
+					if err == nil || isNotFound(err) {
+						t.Fatalf("want the failure reported, got %v, %v", got, err)
+					}
+					var dnsErr *net.DNSError
+					if failure == silence && !(errors.As(err, &dnsErr) && dnsErr.IsTimeout) &&
+						!errors.Is(err, context.DeadlineExceeded) {
+						t.Errorf("want a timeout, got %v", err)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestLookupNothing(t *testing.T) {
+	for _, how := range []string{nxdomain, empty} {
+		got, err := lookupTyped(t, how, how, 5*time.Second)
+		if len(got) != 0 || err != nil && !isNotFound(err) {
+			t.Errorf("both %s: got %v, %v", how, got, err)
+		}
+		if how == nxdomain && !isNotFound(err) {
+			t.Errorf("both %s: got %v, want not found", how, err)
+		}
+	}
+}
+
+func TestLookupOneTypeAnswers(t *testing.T) {
+	for _, c := range []struct{ a, aaaa, want string }{
+		{record, servfail, "192.0.2.7"},
+		{record, empty, "192.0.2.7"},
+		{empty, record, "2001:db8::7"},
+		{servfail, record, "2001:db8::7"},
+	} {
+		got, err := lookupTyped(t, c.a, c.aaaa, 5*time.Second)
+		if err != nil || len(got) != 1 || got[0].Unmap().String() != c.want {
+			t.Errorf("A %s, AAAA %s: got %v, %v", c.a, c.aaaa, got, err)
+		}
+	}
+}

@@ -75,5 +75,5 @@ func lookupVia(ctx context.Context, server, host string) ([]netip.Addr, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, server)
 		},
 	}
-	return r.LookupNetIP(ctx, "ip", host)
+	return lookupIP(ctx, r, host)
 }
