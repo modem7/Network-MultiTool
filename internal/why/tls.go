@@ -46,6 +46,7 @@ func handshake(ctx context.Context, t Target, a netip.Addr, timeout time.Duratio
 		config.ServerName = t.Host
 	}
 	dialer := tls.Dialer{NetDialer: &net.Dialer{}, Config: config}
+	start := time.Now()
 	conn, err := dialer.DialContext(ctx, "tcp", netip.AddrPortFrom(a, uint16(t.Port)).String())
 	if err != nil {
 		var netErr net.Error
@@ -59,6 +60,7 @@ func handshake(ctx context.Context, t Target, a netip.Addr, timeout time.Duratio
 		}
 		return d
 	}
+	d.took = time.Since(start) // the connection and the handshake
 	defer conn.Close()
 	state := conn.(*tls.Conn).ConnectionState()
 	chain := state.PeerCertificates
@@ -92,7 +94,7 @@ func handshake(ctx context.Context, t Target, a netip.Addr, timeout time.Duratio
 	}
 
 	if asked && len(faults) == 0 {
-		d.Status = Warn
+		d.Status, d.timed = Warn, true
 		d.Evidence = "the server asks for a client certificate and none was sent, so it may refuse the connection"
 		return d
 	}
@@ -110,6 +112,7 @@ func handshake(ctx context.Context, t Target, a netip.Addr, timeout time.Duratio
 		d.Status = OK
 		d.Evidence = tls.VersionName(state.Version) + ", certificate expires " + date(leaf.NotAfter)
 	}
+	d.timed = d.Status != Fail
 	return d
 }
 

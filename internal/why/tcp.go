@@ -31,11 +31,13 @@ func checkTCP(ctx context.Context, addrs []netip.Addr, port int, timeout time.Du
 	details := each(addrs, func(a netip.Addr) Detail {
 		d := Detail{Address: a.String(), Status: OK, Evidence: "port " + strconv.Itoa(port) + " open"}
 		dialer := net.Dialer{Timeout: timeout}
+		start := time.Now()
 		conn, err := dialer.DialContext(ctx, "tcp", netip.AddrPortFrom(a, uint16(port)).String())
 		if err != nil {
 			d.Status, d.Evidence = Fail, "port "+strconv.Itoa(port)+" "+dialError(err)
 			return d
 		}
+		d.took, d.timed = time.Since(start), true
 		conn.Close()
 		return d
 	})

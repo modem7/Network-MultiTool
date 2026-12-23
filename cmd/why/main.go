@@ -25,7 +25,7 @@ var version = "dev" // set by the build
 const usage = `usage: why [--json] [--redact] [--timeout DURATION] [--compare-dns SERVER] TARGET
        why link [INTERFACE]    watch a Linux host's interface for drops; why link --help
        why watch [--interval DURATION] [--for DURATION] [options] TARGET
-                  repeat the checks, with the gateway and DNS resolver, and print what changes
+                  repeat the checks, with the gateway and DNS resolver; print changes, then timings
        why mcp    serve these checks to an AI agent on stdin and stdout; WHY_ALLOW lists what it may test
        why tui [TARGET...]  test several targets side by side; why tui --help for more
 
@@ -36,8 +36,9 @@ TARGET is a URL (http, https or tls), host:port or a bare host.
   --compare-dns SERVER  also ask this DNS server (an IP address) for the name; not for watch or tui
   --interval DURATION time between rounds of a watch (default 10s, at least 1s)
   --for DURATION      end a watch after this long (default: at Ctrl-C)
+  --slow DURATION     in a watch, print when a check starts and stops taking longer than this
 
-Exit code: 0 no failure, 1 a check failed, 2 wrong usage.
+Exit code: 0 no failure, 1 a check failed (or a watch finished no round), 2 wrong usage.
 `
 
 func main() {

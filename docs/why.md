@@ -52,7 +52,8 @@ Verdict: The certificate or TLS set-up is at fault: certificate expired on 2015-
 
 `why` tests one moment. For a fault that comes and goes, `why watch TARGET` (from 2.5.0) repeats
 the checks, with the default gateway and the DNS resolvers beside them, and prints each change with its time, to
-line up against another device's log, such as a firewall's.
+line up against another device's log, such as a firewall's. From 2.7.0 it also ends with each check's times, and
+`--slow` marks the slow patches.
 
 ```bash
 docker run --rm --init --network host modem7/network-multitool:full why watch https://example.com
@@ -69,13 +70,26 @@ Watching https://example.com every 10s. Times are UTC.
 2026-12-22T14:03:00Z  ok    resolver  192.168.1.1 answers
 2026-12-22T14:07:10Z  FAIL  gateway   192.168.1.1 no reply (was: 192.168.1.1 replies)
 Watched 4m12s, 25 rounds, 1 change.
+check     lost  average  worst
+dns       0     12 ms    40 ms
+route     0     -        -
+tcp       0     8 ms     21 ms
+tls       0     19 ms    44 ms
+http      0     84 ms    130 ms
+gateway   1     1 ms     3 ms
+resolver  0     11 ms    38 ms
 ```
 
-`why watch [--interval DURATION] [--for DURATION] [--timeout DURATION] [--json] [--redact] TARGET`
+`why watch [--interval DURATION] [--for DURATION] [--slow DURATION] [--timeout DURATION] [--json] [--redact] TARGET`
 
 - `--interval` is the time from the start of one round to the next (default `10s`, at least `1s`). **A fault
   shorter than that can be missed.** The time on a line is when its round started.
 - It ends at Ctrl-C, `docker stop` or after `--for`, and sums up. A round cut short is thrown away.
+- The summary table (from 2.7.0) has, for each check, the rounds it failed (`lost`) and the average and worst
+  time. Failed and skipped rounds are left out of the times, and skipped rounds are not counted lost: the check
+  before them that failed shows the outage. `-` means there is no time. With several addresses or servers, the
+  time is that of the slowest one that succeeded. `route` sends nothing, so it is not timed. A gateway that
+  cannot be pinged has no time. The `tls` time includes its own TCP connection.
 - `gateway` pings each default gateway, twice before it counts as silent. If ping is not permitted it says it
   cannot tell. A router may ignore or limit ping.
 - `resolver` asks each configured DNS server (at most 3) for the root name servers. Any answer counts. Docker's
@@ -84,10 +98,27 @@ Watched 4m12s, 25 rounds, 1 change.
   kind of failure changed, or another address now fails; the route, port, TLS version or HTTP status differs; a
   gateway or resolver differs; or the name gave an address, or a certificate an expiry date, not seen before.
   Names that rotate addresses therefore do not fill the log.
-- Timings, clock difference, days left on a certificate and redirect addresses are ignored. A certificate
-  replaced by one with the same expiry date goes unnoticed. A skipped check prints nothing.
-- `--json` prints one object per line: `schema`, `time`, `event` (`start`, `state`, `change`, `stop`), then
-  `check`, `status`, `evidence`, `details` and, for a change, `was`; `stop` has `rounds` and `changes`.
+- Timings are not changes, and nor are the clock difference, days left on a certificate or redirect addresses.
+  A certificate replaced by one with the same expiry date goes unnoticed. A skipped check prints nothing.
+- From 2.7.0, `--slow 500ms` (off by default; whole milliseconds, at least `1ms`) sets one limit for every timed
+  check. A `slow` line says a check went over it, and an `ok` line that it is back at or under it:
+
+  ```
+  2026-12-22T14:07:10Z  slow  tcp       812 ms (limit 500 ms)
+  2026-12-22T14:09:40Z  ok    tcp       34 ms, no longer slow
+  ```
+
+  A slow connect can mark both `tcp` and `tls`. If the slowest address then fails while another stays fast, that
+  round shows the `warn` change and then `no longer slow`.
+
+  A failure ends the slow patch with the usual `FAIL` line, a skipped round leaves it as it was, and a patch
+  still open when the watch stops gets no end line. Slow affects neither the change count nor the exit code. A
+  time hovering at the limit prints a pair of lines each time, and a gateway that needs its second ping looks slow.
+- `--json` prints one object per line: `schema`, `time`, `event` (`start`, `state`, `change`, `slow`, `recovered`,
+  `stop`), then `check`, `status`, `evidence`, `details` and, for a change, `was`. `slow` and `recovered` have
+  `check`, `ms` and `limit_ms`. `stop` has `rounds`, `changes` and `timings`, a list of `check`, `lost`,
+  `average_ms` and `worst_ms`. The last two are absent for a check never timed (it never succeeded, `route`, or a
+  gateway that cannot be pinged), and `timings` is absent when no round finished.
 - `--redact` keeps one placeholder per value for the whole run. Times are kept.
 - Exit code: `0` nothing ever failed, `1` something failed in some round or no round finished, `2` wrong usage.
 - **The gateway is the container's.** On Docker's default network that is Docker's own bridge, not your router:

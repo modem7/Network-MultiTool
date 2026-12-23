@@ -127,6 +127,17 @@ func each(addrs []netip.Addr, test func(netip.Addr) Detail) []Detail {
 	return out
 }
 
+// slowest is the longest time among the details that were timed, so that a dead address or server
+// does not make its timeout the time of the check.
+func slowest(details []Detail) (took time.Duration, timed bool) {
+	for _, d := range details {
+		if d.timed {
+			took, timed = max(took, d.took), true
+		}
+	}
+	return took, timed
+}
+
 // summarise turns the outcome per address into one check: fail if all failed, warn if some did.
 // The evidence is that of the first address with the best outcome.
 func summarise(name string, addrs []netip.Addr, details []Detail) Check {
@@ -142,6 +153,9 @@ func summarise(name string, addrs []netip.Addr, details []Detail) Check {
 		c.Status = Warn
 	default:
 		c.Status = OK
+	}
+	if c.Status != Fail {
+		c.took, c.timed = slowest(details)
 	}
 	for _, best := range []Status{OK, Warn, Fail} {
 		for _, d := range details {
