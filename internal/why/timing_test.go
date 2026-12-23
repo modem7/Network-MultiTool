@@ -3,10 +3,13 @@ package why
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"net/netip"
+	"reflect"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -173,5 +176,171 @@ func TestFailedLookupIsNotTimed(t *testing.T) {
 	env := lookupError(fakeEnv(), errors.New("boom"))
 	if c := find(check(t, "nas", env), "dns"); c.Status != Fail || c.timed {
 		t.Errorf("%s: timed %v", c.Status, c.timed)
+	}
+}
+
+func timedRound(status Status, took time.Duration) Result {
+	c := []Check{{Name: "tcp", Status: status, Evidence: "port 443 open", took: took, timed: status == OK || status == Warn}}
+	return Result{marked: c, Checks: c}
+}
+
+func slowWatcher(limit time.Duration) *watcher {
+	w := newWatcher(Target{Host: "nas", Port: 443}, false)
+	w.slow = limit
+	return w
+}
+
+// kinds of the events, in order.
+func eventNames(events []Event) string {
+	var names []string
+	for _, e := range events {
+		names = append(names, e.Event)
+	}
+	return strings.Join(names, " ")
+}
+
+func TestSlowPatch(t *testing.T) {
+	const ms = time.Millisecond
+	w := slowWatcher(500 * ms)
+	w.add(testNow, timedRound(OK, 10*ms))
+	got := w.add(testNow, timedRound(OK, 812*ms))
+	if eventNames(got) != "slow" || got[0].Check != "tcp" || got[0].MS == nil || *got[0].MS != 812 || got[0].LimitMS != 500 {
+		t.Fatalf("round 2: %+v", got)
+	}
+	if got := w.add(testNow, timedRound(OK, 900*ms)); len(got) != 0 {
+		t.Errorf("round 3: %+v", got)
+	}
+	if got := w.add(testNow, timedRound(Skip, 0)); len(got) != 0 {
+		t.Errorf("round 4: %+v", got)
+	}
+	got = w.add(testNow, timedRound(OK, 34*ms))
+	if eventNames(got) != "recovered" || got[0].MS == nil || *got[0].MS != 34 || got[0].LimitMS != 500 {
+		t.Errorf("round 5: %+v", got)
+	}
+	if w.changes != 0 || w.failed {
+		t.Errorf("changes %d, failed %v", w.changes, w.failed)
+	}
+}
+
+func TestSlowIsOverTheLimit(t *testing.T) {
+	const limit = 500 * time.Millisecond
+	w := slowWatcher(limit)
+	if got := w.add(testNow, timedRound(OK, limit)); eventNames(got) != "state" {
+		t.Errorf("at the limit: %s", eventNames(got))
+	}
+	if got := w.add(testNow, timedRound(OK, limit+1)); eventNames(got) != "slow" {
+		t.Errorf("over it: %s", eventNames(got))
+	}
+	if got := w.add(testNow, timedRound(OK, limit)); eventNames(got) != "recovered" {
+		t.Errorf("back to it: %s", eventNames(got))
+	}
+}
+
+func TestFailEndsSlowPatch(t *testing.T) {
+	const slow = 812 * time.Millisecond
+	w := slowWatcher(500 * time.Millisecond)
+	for i, step := range []struct {
+		status Status
+		want   string
+	}{{OK, "state slow"}, {Fail, "change"}, {OK, "change slow"}} {
+		if got := eventNames(w.add(testNow, timedRound(step.status, slow))); got != step.want {
+			t.Errorf("round %d: %q, want %q", i+1, got, step.want)
+		}
+	}
+}
+
+func TestTimings(t *testing.T) {
+	const ms = time.Millisecond
+	w := slowWatcher(0)
+	round := func(tcp Result, route, tls Status) {
+		c := append(tcp.marked, Check{Name: "route", Status: route}, Check{Name: "tls", Status: tls})
+		w.add(testNow, Result{marked: c, Checks: c})
+	}
+	round(timedRound(OK, 10*ms), OK, Skip)
+	round(timedRound(Fail, 0), OK, Fail)
+	round(timedRound(Skip, 0), Fail, Skip)
+	round(timedRound(OK, 30*ms), OK, Skip)
+
+	average, worst := int64(20), int64(30)
+	want := []Timing{
+		{Check: "tcp", Lost: 1, AverageMS: &average, WorstMS: &worst},
+		{Check: "route", Lost: 1},
+		{Check: "tls", Lost: 1},
+	}
+	if got := w.timings(); !reflect.DeepEqual(got, want) {
+		out, _ := json.Marshal(got)
+		t.Errorf("got %s", out)
+	}
+}
+
+func TestNoSlowWithoutLimit(t *testing.T) {
+	w := slowWatcher(0)
+	w.add(testNow, timedRound(OK, time.Millisecond))
+	if got := w.add(testNow, timedRound(OK, 9*time.Second)); len(got) != 0 {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestWriteSlowAndTimings(t *testing.T) {
+	var out strings.Builder
+	over, back := int64(812), int64(34)
+	a1, w1, a2, w2 := int64(12), int64(40), int64(61), int64(812)
+	rounds, changes := 25, 1
+	WriteEvent(&out, Event{Event: "slow", Time: "2026-12-23T14:07:10Z", Check: "tcp", MS: &over, LimitMS: 500})
+	WriteEvent(&out, Event{Event: "recovered", Time: "2026-12-23T14:09:40Z", Check: "tcp", MS: &back, LimitMS: 500})
+	WriteEvent(&out, Event{Event: "stop", Elapsed: "4m12s", Rounds: &rounds, Changes: &changes, Timings: []Timing{
+		{Check: "dns", AverageMS: &a1, WorstMS: &w1},
+		{Check: "tcp", Lost: 2, AverageMS: &a2, WorstMS: &w2},
+		{Check: "route"},
+	}})
+	want := `2026-12-23T14:07:10Z  slow  tcp       812 ms (limit 500 ms)
+2026-12-23T14:09:40Z  ok    tcp       34 ms, no longer slow
+Watched 4m12s, 25 rounds, 1 change.
+check     lost  average  worst
+dns       0     12 ms    40 ms
+tcp       2     61 ms    812 ms
+route     0     -        -
+`
+	if out.String() != want {
+		t.Errorf("got\n%s", out.String())
+	}
+
+	out.Reset()
+	none := 0
+	WriteEvent(&out, Event{Event: "stop", Elapsed: "0s", Rounds: &none, Changes: &none})
+	if want := "Watched 0s, 0 rounds, 0 changes.\n"; out.String() != want {
+		t.Errorf("got %q", out.String())
+	}
+}
+
+func TestWatchStopCarriesTimings(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	env := watchEnv("192.0.2.1")
+	lookup := env.Lookup
+	env.Lookup = func(ctx context.Context, h string) ([]netip.Addr, error) {
+		time.Sleep(20 * time.Millisecond)
+		return lookup(ctx, h)
+	}
+	rounds := 0
+	env.Reload = func() Env {
+		if rounds++; rounds == 2 {
+			cancel()
+		}
+		return env
+	}
+	parsed, _ := ParseTarget("nas")
+	var events []Event
+	Watch(ctx, parsed, WatchOptions{Interval: time.Millisecond, Timeout: time.Second, Slow: time.Millisecond}, env,
+		func(e Event) { events = append(events, e) })
+	slow := false
+	for _, e := range events {
+		slow = slow || e.Event == "slow" && e.Check == "dns"
+	}
+	if !slow {
+		t.Error("the limit given to Watch was not used")
+	}
+	last := events[len(events)-1]
+	if last.Event != "stop" || len(last.Timings) == 0 || last.Timings[0].Check != "dns" || last.Timings[0].WorstMS == nil {
+		t.Errorf("stop: %+v", last)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -137,7 +138,7 @@ func checkResolver(ctx context.Context, timeout time.Duration, env Env) Check {
 type Event struct {
 	Schema   int      `json:"schema"`
 	Time     string   `json:"time"`
-	Event    string   `json:"event"` // start, state, change or stop
+	Event    string   `json:"event"` // start, state, change, slow, recovered or stop
 	Target   string   `json:"target,omitempty"`
 	Interval string   `json:"interval,omitempty"`
 	Notes    []string `json:"notes,omitempty"`
@@ -148,7 +149,18 @@ type Event struct {
 	Was      *Was     `json:"was,omitempty"`
 	Rounds   *int     `json:"rounds,omitempty"`
 	Changes  *int     `json:"changes,omitempty"`
+	MS       *int64   `json:"ms,omitempty"`       // of a slow or recovered check
+	LimitMS  int64    `json:"limit_ms,omitempty"` // what it was compared with
+	Timings  []Timing `json:"timings,omitempty"`
 	Elapsed  string   `json:"-"`
+}
+
+// Timing is what one check did over a whole watch. The times are of the rounds it succeeded in.
+type Timing struct {
+	Check     string `json:"check"`
+	Lost      int    `json:"lost"` // rounds it failed
+	AverageMS *int64 `json:"average_ms,omitempty"`
+	WorstMS   *int64 `json:"worst_ms,omitempty"`
 }
 
 // Was is what a changed check showed before.
@@ -167,6 +179,11 @@ func WriteEvent(w io.Writer, e Event) {
 		fmt.Fprintf(w, "Watching %s every %s. Times are UTC.\n", e.Target, e.Interval)
 	case "stop":
 		fmt.Fprintf(w, "Watched %s, %s, %s.\n", e.Elapsed, plural(*e.Rounds, "round"), plural(*e.Changes, "change"))
+		writeTimings(w, e.Timings)
+	case "slow":
+		fmt.Fprintf(w, "%s  %-6s%-10s%d ms (limit %d ms)\n", e.Time, "slow", e.Check, *e.MS, e.LimitMS)
+	case "recovered":
+		fmt.Fprintf(w, "%s  %-6s%-10s%d ms, no longer slow\n", e.Time, label(OK), e.Check, *e.MS)
 	default:
 		was := ""
 		if e.Was != nil {
@@ -182,6 +199,24 @@ func WriteEvent(w io.Writer, e Event) {
 				}
 			}
 		}
+	}
+}
+
+// writeTimings prints the table that ends a watch, or nothing when no round finished.
+func writeTimings(w io.Writer, timings []Timing) {
+	if len(timings) == 0 {
+		return
+	}
+	ms := func(v *int64) string {
+		if v == nil {
+			return "-"
+		}
+		return fmt.Sprintf("%d ms", *v)
+	}
+	const row = "%-10s%-6s%-9s%s\n"
+	fmt.Fprintf(w, row, "check", "lost", "average", "worst")
+	for _, t := range timings {
+		fmt.Fprintf(w, row, t.Check, strconv.Itoa(t.Lost), ms(t.AverageMS), ms(t.WorstMS))
 	}
 }
 
@@ -263,6 +298,10 @@ type last struct {
 	view
 	was  Was // as printed
 	seen map[string]bool
+
+	lost, timedRounds int
+	total, worst      time.Duration
+	slow              bool // in a slow patch
 }
 
 type watcher struct {
@@ -270,6 +309,8 @@ type watcher struct {
 	x               *redactor // one for the whole run, so placeholders stay put; nil shows everything
 	host            string
 	checks          map[string]*last
+	order           []string      // the names in checks, as they first appeared
+	slow            time.Duration // a check over this is slow; 0 for none
 	rounds, changes int
 	failed          bool
 }
@@ -303,13 +344,14 @@ func (w *watcher) add(at time.Time, r Result) []Event {
 	for i, c := range r.marked {
 		w.failed = w.failed || c.Status == Fail
 		prev := w.checks[c.Name]
-		if prev != nil && c.Status == Skip {
+		if prev != nil && c.Status == Skip { // a slow patch stays open
 			continue
 		}
 		v := compared(c)
 		if prev == nil {
 			prev = &last{seen: map[string]bool{}}
 			w.checks[c.Name] = prev
+			w.order = append(w.order, c.Name)
 		}
 		changed := v.state != prev.state
 		for a, outcome := range v.addresses {
@@ -334,8 +376,49 @@ func (w *watcher) add(at time.Time, r Result) []Event {
 			}
 		}
 		prev.view, prev.was = v, Was{now.Status, now.Evidence}
+		if kind := w.measure(prev, c); kind != "" {
+			ms := c.took.Milliseconds()
+			events = append(events, Event{Schema: 1, Time: stamp(at), Event: kind, Check: c.Name,
+				MS: &ms, LimitMS: w.slow.Milliseconds()})
+		}
 	}
 	return events
+}
+
+// measure counts one round of a check, and returns slow or recovered when a slow patch starts or ends.
+func (w *watcher) measure(l *last, c Check) string {
+	switch {
+	case c.Status == Fail:
+		l.lost++
+		l.slow = false // the FAIL line says why the patch ended
+	case c.Status != Skip && c.timed:
+		l.timedRounds++
+		l.total += c.took
+		l.worst = max(l.worst, c.took)
+		if slow := w.slow > 0 && c.took > w.slow; slow != l.slow {
+			l.slow = slow
+			if slow {
+				return "slow"
+			}
+			return "recovered"
+		}
+	}
+	return ""
+}
+
+// timings sums up each check seen, in the order they first appeared.
+func (w *watcher) timings() []Timing {
+	var out []Timing
+	for _, name := range w.order {
+		l := w.checks[name]
+		t := Timing{Check: name, Lost: l.lost}
+		if l.timedRounds > 0 {
+			average, worst := (l.total / time.Duration(l.timedRounds)).Milliseconds(), l.worst.Milliseconds()
+			t.AverageMS, t.WorstMS = &average, &worst
+		}
+		out = append(out, t)
+	}
+	return out
 }
 
 func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339) }
@@ -344,12 +427,14 @@ func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339) }
 type WatchOptions struct {
 	Interval, Timeout time.Duration
 	Redact            bool
+	Slow              time.Duration // report a check that takes longer; 0 for never
 }
 
 // Watch runs a round every interval until ctx ends, and reports whether anything ever failed, or no
 // round finished. A round that ctx cuts short is thrown away.
 func Watch(ctx context.Context, t Target, o WatchOptions, env Env, emit func(Event)) (failed bool) {
 	w := newWatcher(t, o.Redact)
+	w.slow = o.Slow
 	began := env.Now()
 	emit(Event{Schema: 1, Time: stamp(began), Event: "start", Target: w.target(),
 		Interval: o.Interval.String(), Notes: proxyNotes(env)})
@@ -378,6 +463,6 @@ func Watch(ctx context.Context, t Target, o WatchOptions, env Env, emit func(Eve
 
 	end := env.Now()
 	emit(Event{Schema: 1, Time: stamp(end), Event: "stop", Elapsed: end.Sub(began).Round(time.Second).String(),
-		Rounds: &w.rounds, Changes: &w.changes})
+		Rounds: &w.rounds, Changes: &w.changes, Timings: w.timings()})
 	return w.failed || w.rounds == 0
 }
