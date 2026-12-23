@@ -270,8 +270,11 @@ func compared(c Check) view {
 	}
 	var states []string
 	switch {
-	case c.Name == "dns" && status == OK:
-		// Only the answer: the resolver's own address comes after it.
+	case c.Name == "dns" && (status == OK || status == Warn):
+		// Only the answer: the resolver's own address comes after it, then what is wrong with a warning.
+		if status == Warn {
+			states = []string{c.Evidence[strings.LastIndex(c.Evidence, "; ")+1:]}
+		}
 		answer, _, _ := strings.Cut(c.Evidence, " (")
 		for _, m := range marked.FindAllStringSubmatch(answer, -1) {
 			if rune(m[1][0]) == markAddr {

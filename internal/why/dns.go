@@ -34,6 +34,10 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 	c := Check{Name: "dns", Status: Fail, Details: []Detail{}}
 	addrs := unique(found)
 	none := false // the resolver answered, with nothing
+	var silent *silentType
+	if errors.As(err, &silent) {
+		err = nil // the addresses that did come are the answer
+	}
 
 	var dnsErr *net.DNSError
 	// With no name to send, as for .onion, Go reports an AddrError and not "not found".
@@ -45,7 +49,7 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 		c.Evidence = unsent(host) // no resolver gave this answer
 	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
 		c.Evidence, none = "no such name ("+source+")", true
-	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &dnsErr) && dnsErr.IsTimeout:
+	case timedOut(err):
 		c.Evidence = "the lookup timed out (" + source + ")"
 	case err != nil:
 		c.Evidence = "the lookup failed: " + mark(markError, clean(err.Error())) + " (" + source + ")"
@@ -59,6 +63,11 @@ func checkDNS(ctx context.Context, host string, timeout time.Duration, env Env) 
 		c.Status = OK
 		c.took, c.timed = took, true
 		c.Evidence = mark(markHost, clean(host)) + " -> " + strings.Join(text, ", ") + " (" + source + ")"
+		if silent != nil {
+			// Not timed: the time is that of the silence.
+			c.Status, c.timed = Warn, false
+			c.Evidence += "; " + silent.Error()
+		}
 	}
 	return c, addrs, none
 }

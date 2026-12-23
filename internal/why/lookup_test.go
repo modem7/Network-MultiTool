@@ -20,7 +20,7 @@ const (
 	servfail = "SERVFAIL"
 	refused  = "REFUSED"
 	silence  = "silence"
-	// Empty the first time, then nothing: the combined lookup is answered and asking again is not.
+	// Empty the first time, then nothing: of the combined lookup and the one for the type, one is answered.
 	emptyThenSilence = "empty, then silence"
 )
 
@@ -170,6 +170,113 @@ func TestLookupOneTypeAnswers(t *testing.T) {
 			t.Errorf("A %s, AAAA %s: got %v, %v", c.a, c.aaaa, got, err)
 		}
 	}
+}
+
+func TestLookupOneTypeSilent(t *testing.T) {
+	for _, c := range []struct{ a, aaaa, want, question string }{
+		{record, silence, "192.0.2.7", "IPv6 (AAAA)"},
+		{silence, record, "2001:db8::7", "IPv4 (A)"},
+	} {
+		got, err := lookupTyped(t, c.a, c.aaaa, time.Second)
+		var silent *silentType
+		if !errors.As(err, &silent) || silent.question != c.question || len(got) != 1 || got[0].Unmap().String() != c.want {
+			t.Errorf("A %s, AAAA %s: got %v, %v", c.a, c.aaaa, got, err)
+		}
+	}
+}
+
+// lookupFunc is a resolver that gives set answers for "ip", "ip4" and "ip6".
+type lookupFunc func(ctx context.Context, network string) ([]netip.Addr, error)
+
+func (f lookupFunc) LookupNetIP(ctx context.Context, network, _ string) ([]netip.Addr, error) {
+	return f(ctx, network)
+}
+
+// Only a timeout with one type answered and the other timed out is a silent type.
+func TestLookupNotSilentType(t *testing.T) {
+	type answer struct {
+		addrs []netip.Addr
+		err   error
+	}
+	v4 := answer{addrs: []netip.Addr{netip.MustParseAddr("192.0.2.7")}}
+	v6 := answer{addrs: []netip.Addr{netip.MustParseAddr("2001:db8::7")}}
+	late := answer{err: &net.DNSError{Err: "i/o timeout", IsTimeout: true}}
+	broken := answer{err: &net.DNSError{Err: "server misbehaving"}}
+	gone := answer{err: &net.DNSError{Err: "no such host", IsNotFound: true}}
+	for _, c := range []struct {
+		name         string
+		ip, ip4, ip6 answer
+		want         answer
+	}{
+		{"both answered", late, v4, v6, late},
+		{"the other failed", late, v4, broken, late},
+		{"the other has none", late, v4, gone, late},
+		{"no addresses", late, gone, late, late},
+		{"not a timeout", broken, v4, late, broken},
+		{"none, then silence", gone, gone, late, late},
+		{"none, then one answers", gone, v4, late, v4},
+	} {
+		got, err := lookupIP(context.Background(), lookupFunc(func(_ context.Context, network string) ([]netip.Addr, error) {
+			a := map[string]answer{"ip": c.ip, "ip4": c.ip4, "ip6": c.ip6}[network]
+			return a.addrs, a.err
+		}), "nas")
+		if !slices.Equal(got, c.want.addrs) || err != c.want.err {
+			t.Errorf("%s: got %v, %v, want %v, %v", c.name, got, err, c.want.addrs, c.want.err)
+		}
+	}
+}
+
+// The combined answer is used as it is, without waiting for the other two, which are cancelled.
+func TestLookupCombinedAnswer(t *testing.T) {
+	addrs := []netip.Addr{netip.MustParseAddr("2001:db8::7"), netip.MustParseAddr("192.0.2.7")}
+	cancelled := make(chan struct{}, 2)
+	got, err := lookupIP(context.Background(), lookupFunc(func(ctx context.Context, network string) ([]netip.Addr, error) {
+		if network == "ip" {
+			return addrs, nil
+		}
+		<-ctx.Done()
+		cancelled <- struct{}{}
+		return nil, ctx.Err()
+	}), "nas")
+	if err != nil || !slices.Equal(got, addrs) {
+		t.Errorf("got %v, %v", got, err)
+	}
+	for range 2 {
+		select {
+		case <-cancelled:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a lookup was left running")
+		}
+	}
+}
+
+// silentV6 is env with the IPv4 addresses of the name, and no answer to the IPv6 question.
+func silentV6(env Env) Env {
+	lookup := env.Lookup
+	env.Lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
+		found, _ := lookup(ctx, host)
+		return found, &silentType{"IPv6 (AAAA)", context.DeadlineExceeded}
+	}
+	return env
+}
+
+func TestSilentTypeWarns(t *testing.T) {
+	r := check(t, "nas:"+listen(t), silentV6(fakeEnv("127.0.0.1")))
+	c := find(r, "dns")
+	want(t, c, Warn, "nas -> 127.0.0.1 (resolver 192.0.2.53); the IPv6 (AAAA) question got no answer in time")
+	if c.timed {
+		t.Error("timed")
+	}
+	want(t, find(r, "route"), OK)
+	want(t, find(r, "tcp"), OK)
+	if r.ExitCode() != 0 {
+		t.Errorf("exit code %d", r.ExitCode())
+	}
+}
+
+func TestCompareWithSilentType(t *testing.T) {
+	env := compareEnv(fakeEnv("192.0.2.1"), []string{"192.0.2.1"}, &silentType{"IPv6 (AAAA)", context.DeadlineExceeded})
+	want(t, find(check(t, "nas", env), "compare"), OK, other+" agrees: 192.0.2.1")
 }
 
 // askedNames records what the resolver is asked for, and finds nothing.
