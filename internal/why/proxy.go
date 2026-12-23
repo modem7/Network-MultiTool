@@ -402,7 +402,7 @@ func proxyVerdict(c Check, t Target) string {
 			return "The proxy did not answer the request to connect to the target. Likely: the proxy is waiting for a target that does not answer, or the port is not an HTTP proxy."
 		case wantsCertificate(evidence):
 			return needsCertificate + evidence + "."
-		case strings.HasPrefix(evidence, "no usable answer"), evidence == errLongAnswer.Error():
+		case strings.HasPrefix(evidence, "no usable answer"), strings.HasPrefix(evidence, errLongAnswer.Error()):
 			return "The proxy did not answer as an HTTP proxy does: " + evidence + ". Likely: the port is not an HTTP proxy, or it takes https:// and not http://."
 		case strings.HasPrefix(evidence, "handshake failed"):
 			return "The TLS handshake with the proxy failed: " + evidence + ". Likely: the proxy takes http:// and not https://."
@@ -437,9 +437,12 @@ func proxyVerdict(c Check, t Target) string {
 
 const needsCertificate = "The proxy refuses connections without a client certificate, and why has none to send: "
 
-// wantsCertificate is true for a failure with a proxy that asked for a client certificate.
+// wantsCertificate is true when a proxy that asked for a client certificate ended the connection. One
+// that only asks can fail for another reason.
 func wantsCertificate(evidence string) bool {
-	return strings.HasSuffix(evidence, "; "+asksCertificate) || strings.HasSuffix(evidence, "; "+sentNoCertificate)
+	ended := strings.HasPrefix(evidence, "handshake failed") ||
+		strings.HasPrefix(evidence, "no usable answer") && strings.Contains(evidence, "remote error: tls:")
+	return ended && (strings.HasSuffix(evidence, "; "+asksCertificate) || strings.HasSuffix(evidence, "; "+sentNoCertificate))
 }
 
 // refusalVerdict is the sentence for what refusal gives, and for a name that was not sent.

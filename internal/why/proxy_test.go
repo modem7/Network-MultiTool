@@ -991,3 +991,44 @@ func TestProxyWantsClientCertificate(t *testing.T) {
 		}
 	}
 }
+
+// A proxy that asks for a client certificate and does not insist fails for its own reasons.
+func TestProxyOptionalClientCertificate(t *testing.T) {
+	a := newAuthority(t)
+	const notHTTP = "The proxy did not answer as an HTTP proxy does"
+	for _, c := range []struct{ name, answer, evidence, verdict string }{
+		{"other.lan", "", "certificate is not for proxy.lan", "The proxy's certificate is at fault"},
+		{"proxy.lan", "220 mail ready\r\n\r\n", "no usable answer to CONNECT", notHTTP},
+		{"proxy.lan", "HTTP/1.1 200 OK\r\nX: " + strings.Repeat("a", maxAnswer), "larger than 64 KiB", notHTTP},
+		{"proxy.lan", "HTTP/1.1 403 Reason\r\n\r\n", "403: ", "The proxy does not allow this target"},
+	} {
+		l, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+			Certificates: []tls.Certificate{*proxyCert(t, a, c.name)}, ClientAuth: tls.RequestClientCert})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		go func() {
+			for {
+				conn, err := l.Accept()
+				if err != nil {
+					return
+				}
+				go func() {
+					defer conn.Close()
+					if _, err := http.ReadRequest(bufio.NewReader(conn)); err == nil {
+						io.WriteString(conn, c.answer)
+					}
+				}()
+			}
+		}()
+		env := proxyEnv(t, "https://proxy.lan:"+strconv.Itoa(l.Addr().(*net.TCPAddr).Port))
+		env.Roots = a.pool
+		r := check(t, "https://nas", env)
+		want(t, find(r, "proxy"), Fail, c.evidence, asksCertificate)
+		wantVerdict(t, r, c.verdict)
+		if c.name == "other.lan" {
+			wantVerdict(t, r, "Nothing was sent to the proxy.")
+		}
+	}
+}
