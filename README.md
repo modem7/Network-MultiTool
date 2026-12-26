@@ -127,4 +127,4 @@ The 2026 rework was AI-assisted (Claude Code). Nothing is released without the m
 
 ## Contributing
 
-See [CONTRIBUTING.md](https://github.com/modem7/Network-MultiTool/blob/master/CONTRIBUTING.md). Licensed under the [MIT licence](https://github.com/modem7/Network-MultiTool/blob/master/LICENSE).
+See [CONTRIBUTING.md](https://github.com/modem7/Network-MultiTool/blob/master/CONTRIBUTING.md). Licensed under AGPL-3.0-or-later, see [LICENSE](LICENSE) and [NOTICE](NOTICE).

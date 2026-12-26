@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Alex Lane (modem7)
+
 // Command why says where a connection to a target fails, for a person or, as "why mcp", for an AI agent.
 package main
 

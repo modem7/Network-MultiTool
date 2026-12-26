@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Alex Lane (modem7)
+
 # Tests scripts/release.sh against fake crane, cosign and syft. Needs jq.
 # The fake tools keep the registry in files under $FAKE and log every write.
 set -u

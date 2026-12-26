@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Alex Lane (modem7)
+
 // Package tui is the board of "why tui": several targets side by side.
 package tui
 

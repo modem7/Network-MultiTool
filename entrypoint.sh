@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Alex Lane (modem7)
+
 # Check the ports, write the web page, apply the ports, then run the command.
 # A problem writing a file is a warning: the command must still run.
 set -u
