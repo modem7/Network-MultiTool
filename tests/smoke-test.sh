@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Alex Lane (modem7)
+
 # Smoke test for a built image.
 # Usage: smoke-test.sh IMAGE VARIANT   (VARIANT: minimal, extra or full; PLATFORM is optional)
 set -u

@@ -27,7 +27,7 @@ ARG REVISION=unknown
 LABEL org.opencontainers.image.title="network-multitool" \
       org.opencontainers.image.description="Network troubleshooting tools in one image" \
       org.opencontainers.image.source="https://github.com/modem7/Network-MultiTool" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 

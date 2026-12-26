@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Alex Lane (modem7)
+
 # Release steps run by .github/workflows/release.yml. Needs crane and jq; sign also needs cosign and syft.
 #
 #   release.sh check      stop before building if the version is bad or already taken
