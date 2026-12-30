@@ -101,7 +101,7 @@ jobs:
       - name: Move the other tags
         run: sh scripts/release.sh promote
 
-      - uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+      - uses: peter-evans/dockerhub-description@19aa72802ae6730a0c3106ae5a7927a91d2177d4 # v5.0.1
         if: ${{ !contains(github.ref_name, '-') }}
         continue-on-error: true # the release is already complete
         with:
